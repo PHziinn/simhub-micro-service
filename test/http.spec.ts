@@ -7,6 +7,7 @@ import request from "supertest";
 import { configureApp } from "../src/config/configure-app";
 import { PrismaService } from "../src/database/prisma.service";
 import { SimHubClient } from "../src/simhub/simhub.client";
+import { QueryCache } from "../src/simhub/simhub-query.module";
 
 const key = "a".repeat(32);
 const secret = "s".repeat(32);
@@ -33,6 +34,9 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
       ACCA_WEBHOOK_SECRET: secret,
       DATABASE_URL: "postgresql://test:test@localhost/test",
       SWAGGER_ENABLED: "true",
+      ACCA_N1_ALLOWED_INEPS: "00123456,12345678",
+      ACCA_N1_ALLOWED_TICKETS: "",
+      SIMHUB_CHAMADOS_FILTER_MAP: "{}",
     });
     jest.spyOn(Logger.prototype, "warn").mockImplementation();
     const { AppModule } = await import("../src/app.module");
@@ -63,15 +67,20 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
   });
   beforeEach(() => {
     jest.clearAllMocks();
+    upstream.mockReset();
+    app.get(QueryCache).clear();
   });
 
-  it("exposes liveness without credentials and reports database unavailability", async () => {
+  it("protects health and reports database unavailability", async () => {
+    await request(app.getHttpServer()).get("/api/v1/health/live").expect(401);
     await request(app.getHttpServer())
       .get("/api/v1/health/live")
+      .set("x-api-key", key)
       .expect(200, { status: "ok" });
     queryRaw.mockRejectedValueOnce(new Error("postgresql://private-password"));
     const result = await request(app.getHttpServer())
       .get("/api/v1/health/ready")
+      .set("x-api-key", key)
       .expect(503);
     expect(JSON.stringify(result.body)).not.toContain("private-password");
   });
@@ -102,6 +111,7 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
         {
           id: 1183,
           ticket: "123",
+          escola_inep: "00123456",
           token: "private-token",
           senha: "private-password",
           omada_resumo: { gwOnline: 1, cookie: "private-cookie" },
@@ -118,7 +128,12 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
       .set("x-api-key", key)
       .expect(200);
     expect(result.body.data).toEqual([
-      { id: 1183, ticket: "123", omada_resumo: { gwOnline: 1 } },
+      {
+        id: 1183,
+        ticket: "123",
+        escola_inep: "00123456",
+        omada_resumo: { gwOnline: 1 },
+      },
     ]);
     expect(JSON.stringify(result.body)).not.toContain("private");
     expect(result.headers["set-cookie"]).toBeUndefined();
@@ -126,6 +141,13 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
   });
 
   it("maps school contacts without forwarding extra personal fields", async () => {
+    upstream.mockResolvedValueOnce({
+      data: [{ ticket: "123", escola_inep: "00123456" }],
+      total: 1,
+      page: 1,
+      limit: 20,
+      totalPages: 1,
+    });
     upstream.mockResolvedValueOnce({
       data: [
         {
@@ -135,7 +157,8 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
               id: 1,
               nome: "Responsável",
               whatsapp: "number",
-              observacao: "private",
+              observacao: "Contato preferencial",
+              senha: "private",
             },
           ],
         },
@@ -150,6 +173,10 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
       .set("x-api-key", key)
       .expect(200);
     expect(result.body.data[0].inep).toBe("00123456");
+    expect(result.body.data[0].pessoas[0].observacao).toBe(
+      "Contato preferencial",
+    );
+    expect(result.body.data[0].pessoas[0].whatsapp).toBeNull();
     expect(JSON.stringify(result.body)).not.toContain("private");
     expect(upstream).toHaveBeenCalledWith("GET", "agenda-contatos", {
       params: { page: 1, limit: 20 },
@@ -168,6 +195,311 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
       .send({ nota: "text" })
       .expect(400);
     expect(upstream).not.toHaveBeenCalled();
+  });
+
+  function paged(data: object[], page = 1, total = data.length) {
+    return { data, total, page, limit: 20, totalPages: Math.ceil(total / 20) };
+  }
+
+  it.each([
+    "/api/v1/chamados/T-21",
+    "/api/v1/contatos/00123456",
+    "/api/v1/contatos",
+    "/api/docs",
+    "/api/docs-json",
+    "/api/docs-yaml",
+  ])("requires API key for %s", async (path) => {
+    await request(app.getHttpServer()).get(path).expect(401);
+    await request(app.getHttpServer())
+      .get(path)
+      .set("x-api-key", "invalid")
+      .expect(401);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "inep=123",
+    "inep[]=00123456",
+    "analista_id=-1",
+    "ticket=",
+    "status=",
+    "ticket[]=T1",
+  ])("validates filter %s", async (query) => {
+    await request(app.getHttpServer())
+      .get("/api/v1/chamados?" + query)
+      .set("x-api-key", key)
+      .expect(400);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it("paginates after authorization and exact AND filters, scanning all upstream pages", async () => {
+    const first = Array.from({ length: 20 }, (_, index) => ({
+      ticket: `T-${index}`,
+      escola_inep: "87654321",
+      analista_id: 7,
+      status_geral: "Aberto",
+    }));
+    first[1] = {
+      ticket: "T-21",
+      escola_inep: "00123456",
+      analista_id: 7,
+      status_geral: "Fechado",
+    };
+    const second = [
+      {
+        id: 1,
+        ticket: "T-21",
+        escola_inep: "00123456",
+        analista_id: 7,
+        status_geral: "Aberto",
+      },
+      {
+        id: 2,
+        ticket: "T-21",
+        escola_inep: "00123456",
+        analista_id: 7,
+        status_geral: "Aberto",
+      },
+      {
+        id: 3,
+        ticket: "T-21",
+        escola_inep: "12345678",
+        analista_id: 7,
+        status_geral: "Aberto",
+      },
+      {
+        id: 4,
+        ticket: "T-21",
+        escola_inep: "00123456",
+        analista_id: 8,
+        status_geral: "Aberto",
+      },
+    ];
+    upstream
+      .mockResolvedValueOnce(paged(first, 1, 24))
+      .mockResolvedValueOnce(paged(second, 2, 24));
+    const result = await request(app.getHttpServer())
+      .get(
+        "/api/v1/chamados?inep=00123456&analista_id=7&ticket=T-21&status=Aberto&page=2&limit=1",
+      )
+      .set("x-api-key", key)
+      .expect(200);
+    expect(result.body).toMatchObject({
+      data: [{ id: 2 }],
+      total: 2,
+      page: 2,
+      limit: 1,
+      totalPages: 2,
+    });
+    expect(result.body.data).toHaveLength(1);
+    expect(upstream.mock.calls).toEqual([
+      ["GET", "chamados", { params: { page: 1, limit: 20 } }],
+      ["GET", "chamados", { params: { page: 2, limit: 20 } }],
+    ]);
+  });
+
+  it("finds by ticket on subsequent pages without confusing the internal id", async () => {
+    upstream
+      .mockResolvedValueOnce(
+        paged(
+          Array.from({ length: 20 }, (_, id) => ({
+            id: id + 1,
+            ticket: `OTHER-${id}`,
+            escola_inep: "00123456",
+          })),
+          1,
+          21,
+        ),
+      )
+      .mockResolvedValueOnce(
+        paged(
+          [
+            {
+              id: 999,
+              ticket: "T-21",
+              escola_inep: "00123456",
+              ultima_nota_texto: "Retorno",
+              tem_whatsapp: true,
+              sincronizado_em: "2026-11-30T10:00:00Z",
+              senha: "private",
+            },
+          ],
+          2,
+          21,
+        ),
+      );
+    const result = await request(app.getHttpServer())
+      .get("/api/v1/chamados/T-21")
+      .set("x-api-key", key)
+      .expect(200);
+    expect(result.body).toMatchObject({
+      id: 999,
+      ticket: "T-21",
+      ultima_nota_texto: "Retorno",
+      tem_whatsapp: true,
+      sincronizado_em: "2026-11-30T10:00:00Z",
+    });
+    expect(JSON.stringify(result.body)).not.toContain("private");
+  });
+
+  it("does not expose unauthorized tickets, schools or counts", async () => {
+    upstream.mockResolvedValue(
+      paged([{ id: 1, ticket: "FORBIDDEN", escola_inep: "87654321" }]),
+    );
+    const result = await request(app.getHttpServer())
+      .get("/api/v1/chamados")
+      .set("x-api-key", key)
+      .expect(200);
+    expect(result.body).toEqual({
+      data: [],
+      total: 0,
+      page: 1,
+      limit: 20,
+      totalPages: 0,
+    });
+    await request(app.getHttpServer())
+      .get("/api/v1/chamados/FORBIDDEN")
+      .set("x-api-key", key)
+      .expect(404);
+    upstream.mockClear();
+    await request(app.getHttpServer())
+      .get("/api/v1/contatos/87654321")
+      .set("x-api-key", key)
+      .expect(404);
+    const filtered = await request(app.getHttpServer())
+      .get("/api/v1/chamados?inep=87654321")
+      .set("x-api-key", key)
+      .expect(200);
+    expect(filtered.body.total).toBe(0);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it("joins contatos to authorized chamados and preserves people order across pages", async () => {
+    upstream
+      .mockResolvedValueOnce(paged([{ ticket: "A", escola_inep: "00123456" }]))
+      .mockResolvedValueOnce(
+        paged(
+          Array.from({ length: 20 }, () => ({ inep: "87654321", pessoas: [] })),
+          1,
+          21,
+        ),
+      )
+      .mockResolvedValueOnce(
+        paged(
+          [
+            {
+              inep: "00123456",
+              escola: "Escola",
+              pessoas: [
+                {
+                  id: 2,
+                  ordem: 20,
+                  nome: "Segundo",
+                  whatsapp: "(11) 99999-9999",
+                  observacao: "Horário comercial",
+                  token: "private",
+                },
+                {
+                  id: 1,
+                  ordem: 10,
+                  nome: "Primeiro",
+                  whatsapp: "+1 213 373 4253",
+                },
+                { id: 3, ordem: 30, whatsapp: "inválido" },
+              ],
+            },
+          ],
+          2,
+          21,
+        ),
+      );
+    const result = await request(app.getHttpServer())
+      .get("/api/v1/contatos/00123456")
+      .set("x-api-key", key)
+      .expect(200);
+    expect(result.body.pessoas.map((p: { id: number }) => p.id)).toEqual([
+      2, 1, 3,
+    ]);
+    expect(
+      result.body.pessoas.map((p: { whatsapp: string | null }) => p.whatsapp),
+    ).toEqual(["+5511999999999", "+12133734253", null]);
+    expect(result.body.pessoas[0].observacao).toBe("Horário comercial");
+    expect(JSON.stringify(result.body)).not.toContain("private");
+    expect(upstream).toHaveBeenNthCalledWith(3, "GET", "agenda-contatos", {
+      params: { page: 2, limit: 20 },
+    });
+  });
+
+  it("does not consult agenda for a school without an authorized chamado", async () => {
+    upstream.mockResolvedValueOnce(
+      paged([{ ticket: "X", escola_inep: "87654321" }]),
+    );
+    await request(app.getHttpServer())
+      .get("/api/v1/contatos/00123456")
+      .set("x-api-key", key)
+      .expect(404);
+    expect(upstream).toHaveBeenCalledTimes(1);
+  });
+
+  it("caches successful results and keeps filters and page keys isolated", async () => {
+    upstream.mockResolvedValue(
+      paged([{ ticket: "A", escola_inep: "00123456" }]),
+    );
+    for (let i = 0; i < 2; i++)
+      await request(app.getHttpServer())
+        .get("/api/v1/chamados")
+        .set("x-api-key", key)
+        .expect(200);
+    expect(upstream).toHaveBeenCalledTimes(1);
+    await request(app.getHttpServer())
+      .get("/api/v1/chamados?page=2")
+      .set("x-api-key", key)
+      .expect(200);
+    await request(app.getHttpServer())
+      .get("/api/v1/chamados?ticket=B")
+      .set("x-api-key", key)
+      .expect(200);
+    expect(upstream).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not cache failed scans or return partial results", async () => {
+    upstream
+      .mockResolvedValueOnce(
+        paged(
+          Array.from({ length: 20 }, () => ({
+            ticket: "A",
+            escola_inep: "00123456",
+          })),
+          1,
+          21,
+        ),
+      )
+      .mockRejectedValueOnce(new Error("private upstream error"));
+    const result = await request(app.getHttpServer())
+      .get("/api/v1/chamados")
+      .set("x-api-key", key)
+      .expect(500);
+    expect(result.body.data).toBeUndefined();
+    expect(JSON.stringify(result.body)).not.toContain("private");
+    upstream.mockResolvedValueOnce(paged([]));
+    await request(app.getHttpServer())
+      .get("/api/v1/chamados")
+      .set("x-api-key", key)
+      .expect(200);
+    expect(upstream).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    { data: [], total: 1, page: 1, limit: 20, totalPages: 1 },
+    { data: [], total: 0, page: 0, limit: 20, totalPages: 0 },
+    { data: [], total: 0, page: 1, limit: 0, totalPages: 0 },
+    { data: [], total: -1, page: 1, limit: 20, totalPages: 0 },
+  ])("rejects inconsistent upstream pagination %#", async (response) => {
+    upstream.mockResolvedValueOnce(response);
+    await request(app.getHttpServer())
+      .get("/api/v1/chamados")
+      .set("x-api-key", key)
+      .expect(502);
   });
 
   it("adds a note using the supplied upstream contract and returns only a receipt", async () => {
@@ -258,10 +590,32 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
   it("publishes the secured API contract in Swagger", async () => {
     const result = await request(app.getHttpServer())
       .get("/api/docs-json")
+      .set("x-api-key", key)
       .expect(200);
     expect(result.body.paths["/api/v1/chamados"].get.security).toEqual([
       { "acca-key": [] },
     ]);
+    expect(
+      result.body.paths["/api/v1/chamados/{ticket}"].get.responses["200"]
+        .content["application/json"].schema,
+    ).toEqual({ $ref: "#/components/schemas/ChamadoDto" });
+    expect(result.body.paths["/api/v1/contatos/{inep}"].get.security).toEqual([
+      { "acca-key": [] },
+    ]);
+    expect(
+      result.body.paths["/api/v1/chamados"].get.parameters.map(
+        (parameter: { name: string }) => parameter.name,
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        "page",
+        "limit",
+        "inep",
+        "analista_id",
+        "ticket",
+        "status",
+      ]),
+    );
     expect(JSON.stringify(result.body)).not.toContain("private-password");
   });
 });

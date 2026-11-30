@@ -4,12 +4,11 @@ import {
   Module,
   ServiceUnavailableException,
 } from "@nestjs/common";
-import { ApiTags } from "@nestjs/swagger";
-import { Public } from "../auth/api-key.guard";
+import { ApiSecurity, ApiTags } from "@nestjs/swagger";
 import { PrismaService } from "../database/prisma.service";
 
 @ApiTags("Health")
-@Public()
+@ApiSecurity("acca-key")
 @Controller("health")
 export class HealthController {
   constructor(private readonly prisma: PrismaService) {}

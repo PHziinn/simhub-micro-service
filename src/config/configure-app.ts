@@ -3,6 +3,8 @@ import { ConfigService } from "@nestjs/config";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import { randomUUID } from "node:crypto";
 import { HttpExceptionFilter } from "../common/http-exception.filter";
+import { secretEquals } from "../auth/api-key.guard";
+import { NextFunction, Request, Response } from "express";
 
 export function configureApp(app: INestApplication) {
   app.setGlobalPrefix("api/v1");
@@ -33,6 +35,28 @@ export function configureApp(app: INestApplication) {
   );
   app.useGlobalFilters(new HttpExceptionFilter());
   if (app.get(ConfigService).get<boolean>("SWAGGER_ENABLED")) {
+    // Swagger uses Express middleware, so Nest's global guard does not run here.
+    app.use((req: Request, res: Response, next: NextFunction) => {
+      if (!/^\/api\/docs(?:[/?-]|$)/.test(req.path)) return next();
+      const key = req.headers["x-api-key"];
+      if (
+        typeof key !== "string" ||
+        !secretEquals(
+          key,
+          app.get(ConfigService).getOrThrow<string>("ACCA_API_KEY"),
+        )
+      ) {
+        res
+          .status(401)
+          .json({
+            statusCode: 401,
+            message: "Requisição rejeitada",
+            requestId: res.getHeader("x-request-id"),
+          });
+        return;
+      }
+      next();
+    });
     const options = new DocumentBuilder()
       .setTitle("simhub-micro-service")
       .setVersion("1.0.0")

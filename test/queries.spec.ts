@@ -1,0 +1,221 @@
+import {
+  BadGatewayException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import { ChamadosService } from "../src/chamados/chamados.module";
+import { ChamadosQueryDto } from "../src/chamados/chamados.dto";
+import {
+  N1Scope,
+  QueryCache,
+  SimHubPages,
+} from "../src/simhub/simhub-query.module";
+import { OmadaService } from "../src/omada/omada.module";
+import { SimHubClient } from "../src/simhub/simhub.client";
+import { normalizeWhatsapp } from "../src/contatos/whatsapp";
+
+describe("N1 scope and upstream pagination", () => {
+  const request = jest.fn();
+  function setup(values: Record<string, unknown> = {}) {
+    const config = new ConfigService(values);
+    const scope = new N1Scope(config);
+    const pages = new SimHubPages(
+      { request } as unknown as SimHubClient,
+      config,
+    );
+    const service = new ChamadosService(
+      pages,
+      new OmadaService(),
+      scope,
+      new QueryCache(config),
+      config,
+    );
+    return { config, scope, pages, service };
+  }
+  beforeEach(() => request.mockReset());
+
+  it("fails closed with no N1 scope, without reading upstream", async () => {
+    const { service } = setup();
+    await expect(service.list(new ChamadosQueryDto())).resolves.toMatchObject({
+      data: [],
+      total: 0,
+    });
+    expect(() => service.byTicket("A")).toThrow(NotFoundException);
+    await expect(service.authorizedSchools()).resolves.toEqual([]);
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("intersects the optional ticket list with the allowed schools", () => {
+    const { scope } = setup({
+      ACCA_N1_ALLOWED_INEPS: "00123456",
+      ACCA_N1_ALLOWED_TICKETS: "A,B",
+    });
+    expect(scope.chamado({ ticket: "A", escola_inep: "00123456" })).toBe(true);
+    expect(scope.chamado({ ticket: "C", escola_inep: "00123456" })).toBe(false);
+    expect(scope.chamado({ ticket: "A", escola_inep: "87654321" })).toBe(false);
+    expect(scope.chamado({ ticket: "A" })).toBe(false);
+  });
+
+  it("forwards only configured filters and still enforces local scope and exact matching", async () => {
+    const { service } = setup({
+      ACCA_N1_ALLOWED_INEPS: "00123456",
+      SIMHUB_CHAMADOS_FILTER_MAP:
+        '{"inep":"escola_inep","status":"status_geral","ticket":"ticket","analista_id":"analista_id"}',
+    });
+    request.mockResolvedValue({
+      data: [
+        {
+          ticket: "A",
+          escola_inep: "87654321",
+          status_geral: "Aberto",
+          analista_id: 7,
+        },
+      ],
+      total: 1,
+      page: 1,
+      limit: 20,
+      totalPages: 1,
+    });
+    const query = Object.assign(new ChamadosQueryDto(), {
+      inep: "00123456",
+      ticket: "A",
+      status: "Aberto",
+      analista_id: "7",
+    });
+    await expect(service.list(query)).resolves.toMatchObject({ total: 0 });
+    expect(request).toHaveBeenCalledWith("GET", "chamados", {
+      params: {
+        escola_inep: "00123456",
+        status_geral: "Aberto",
+        ticket: "A",
+        analista_id: "7",
+        page: 1,
+        limit: 20,
+      },
+    });
+  });
+
+  it("fails rather than returning partial results at the scan limit", async () => {
+    const { service } = setup({
+      ACCA_N1_ALLOWED_INEPS: "00123456",
+      SIMHUB_MAX_QUERY_PAGES: 1,
+    });
+    request.mockResolvedValue({
+      data: Array.from({ length: 20 }, () => ({
+        ticket: "A",
+        escola_inep: "00123456",
+      })),
+      total: 21,
+      page: 1,
+      limit: 20,
+      totalPages: 2,
+    });
+    await expect(service.list(new ChamadosQueryDto())).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it("detects changing totals between upstream pages", async () => {
+    const { service } = setup({ ACCA_N1_ALLOWED_INEPS: "00123456" });
+    request
+      .mockResolvedValueOnce({
+        data: Array.from({ length: 20 }, () => ({
+          ticket: "A",
+          escola_inep: "00123456",
+        })),
+        total: 21,
+        page: 1,
+        limit: 20,
+        totalPages: 2,
+      })
+      .mockResolvedValueOnce({
+        data: [],
+        total: 20,
+        page: 2,
+        limit: 20,
+        totalPages: 1,
+      });
+    await expect(service.list(new ChamadosQueryDto())).rejects.toBeInstanceOf(
+      BadGatewayException,
+    );
+  });
+});
+
+describe("temporary projected-result cache", () => {
+  afterEach(() => jest.useRealTimers());
+  it("expires by TTL and clones results to avoid shared mutations", async () => {
+    jest.useFakeTimers();
+    const cache = new QueryCache(
+      new ConfigService({ SIMHUB_QUERY_CACHE_TTL_MS: 100 }),
+    );
+    const load = jest
+      .fn()
+      .mockResolvedValue({ pessoas: [{ nome: "Original" }] });
+    const first = await cache.get<{ pessoas: { nome: string }[] }>("a", load);
+    first.pessoas[0]!.nome = "Alterado";
+    expect(await cache.get("a", load)).toEqual({
+      pessoas: [{ nome: "Original" }],
+    });
+    expect(load).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(100);
+    await cache.get("a", load);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+  it("coalesces concurrent reads and does not cache errors", async () => {
+    const cache = new QueryCache(new ConfigService());
+    let finish!: (value: number) => void;
+    const load = jest.fn(
+      () =>
+        new Promise<number>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const first = cache.get("a", load);
+    const second = cache.get("a", load);
+    await Promise.resolve();
+    expect(load).toHaveBeenCalledTimes(1);
+    finish(1);
+    await expect(Promise.all([first, second])).resolves.toEqual([1, 1]);
+    const failure = jest.fn().mockRejectedValue(new Error());
+    await expect(cache.get("b", failure)).rejects.toThrow();
+    await expect(cache.get("b", failure)).rejects.toThrow();
+    expect(failure).toHaveBeenCalledTimes(2);
+  });
+  it("evicts the least recently used entry", async () => {
+    const cache = new QueryCache(
+      new ConfigService({ SIMHUB_CACHE_MAX_ENTRIES: 2 }),
+    );
+    const load = jest.fn().mockResolvedValue(1);
+    await cache.get("a", load);
+    await cache.get("b", load);
+    await cache.get("a", load);
+    await cache.get("c", load);
+    await cache.get("b", load);
+    expect(load).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe("WhatsApp E.164 normalization", () => {
+  it.each([
+    ["(11) 99999-9999", "+5511999999999"],
+    ["5511999999999", "+5511999999999"],
+    ["+55 (11) 99999-9999", "+5511999999999"],
+    ["0055 11 99999-9999", "+5511999999999"],
+    ["+1 213 373 4253", "+12133734253"],
+    ["(11) 3333-4444", "+551133334444"],
+    [null, null],
+    [undefined, null],
+    [11999999999, null],
+    ["", null],
+    ["999999999", null],
+    ["11999999999 / 11888888888", null],
+    ["Ligar 11999999999", null],
+    ["+5511999999999 ramal 1", null],
+    ["+000000000", null],
+    ["x".repeat(81), null],
+  ])("normalizes %s", (input, output) =>
+    expect(normalizeWhatsapp(input)).toBe(output),
+  );
+});

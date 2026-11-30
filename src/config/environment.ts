@@ -50,6 +50,9 @@ export function validateEnvironment(env: Record<string, unknown>) {
     ["PORT", 3000, 65535],
     ["HTTP_TIMEOUT_MS", 10000, 60000],
     ["SIMHUB_SESSION_TTL_MS", 900000, 86400000],
+    ["SIMHUB_QUERY_CACHE_TTL_MS", 30000, 300000],
+    ["SIMHUB_CACHE_MAX_ENTRIES", 200, 2000],
+    ["SIMHUB_MAX_QUERY_PAGES", 1000, 10000],
   ] as const) {
     const value = Number(env[key] ?? fallback);
     if (!Number.isInteger(value) || value < 1 || value > max)
@@ -63,5 +66,42 @@ export function validateEnvironment(env: Record<string, unknown>) {
     throw new Error("Configuração inválida: SWAGGER_ENABLED");
   }
   result.SWAGGER_ENABLED = env.SWAGGER_ENABLED === "true";
+  for (const [key, pattern] of [
+    ["ACCA_N1_ALLOWED_INEPS", /^\d{8}$/],
+    ["ACCA_N1_ALLOWED_TICKETS", /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/],
+  ] as const) {
+    const value = env[key] ?? "";
+    if (
+      typeof value !== "string" ||
+      (value.trim() &&
+        value.split(",").some((item) => !pattern.test(item.trim())))
+    )
+      throw new Error(`Configuração inválida: ${key}`);
+    result[key] = value;
+  }
+  try {
+    const mapping = JSON.parse(
+      String(env.SIMHUB_CHAMADOS_FILTER_MAP ?? "{}"),
+    ) as unknown;
+    if (!mapping || typeof mapping !== "object" || Array.isArray(mapping))
+      throw new Error();
+    const entries = Object.entries(mapping);
+    if (
+      entries.some(
+        ([key, value]) =>
+          !["inep", "analista_id", "ticket", "status"].includes(key) ||
+          typeof value !== "string" ||
+          !/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(value) ||
+          ["page", "limit", "__proto__", "constructor", "prototype"].includes(
+            value,
+          ),
+      ) ||
+      new Set(entries.map(([, value]) => value)).size !== entries.length
+    )
+      throw new Error();
+    result.SIMHUB_CHAMADOS_FILTER_MAP = JSON.stringify(mapping);
+  } catch {
+    throw new Error("Configuração inválida: SIMHUB_CHAMADOS_FILTER_MAP");
+  }
   return result;
 }

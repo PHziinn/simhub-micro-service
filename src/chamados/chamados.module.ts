@@ -1,64 +1,190 @@
-import { Controller, Get, Injectable, Module, Query } from "@nestjs/common";
-import { ApiOperation, ApiSecurity, ApiTags } from "@nestjs/swagger";
-import { PaginationDto } from "../common/pagination.dto";
-import { asRecord, paginated, project } from "../common/projection";
+import {
+  Controller,
+  Get,
+  Injectable,
+  Module,
+  NotFoundException,
+  Param,
+  Query,
+} from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import {
+  ApiNotFoundResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiSecurity,
+  ApiTags,
+  ApiUnauthorizedResponse,
+} from "@nestjs/swagger";
+import { project } from "../common/projection";
 import { OmadaModule, OmadaService } from "../omada/omada.module";
-import { SimHubClient } from "../simhub/simhub.client";
-import { SimHubModule } from "../simhub/simhub.module";
+import {
+  N1Scope,
+  QueryCache,
+  SimHubPages,
+  SimHubQueryModule,
+} from "../simhub/simhub-query.module";
+import {
+  ChamadoDto,
+  ChamadosPageDto,
+  ChamadosQueryDto,
+  TicketParamsDto,
+} from "./chamados.dto";
 
 @Injectable()
 export class ChamadosService {
   constructor(
-    private readonly client: SimHubClient,
+    private readonly pages: SimHubPages,
     private readonly omada: OmadaService,
+    private readonly scope: N1Scope,
+    private readonly cache: QueryCache,
+    private readonly config: ConfigService,
   ) {}
-  async list(query: PaginationDto) {
-    const response = await this.client.request<unknown>("GET", "chamados", {
-      params: { page: query.page, limit: query.limit },
-    });
-    return paginated(response, (value) => ({
+  private projection(value: Record<string, unknown>) {
+    return {
       ...project(value, [
         "id",
         "ticket",
         "escola_inep",
         "escola_nome",
+        "cidade",
+        "uf",
         "regional",
         "provedor",
-        "uf",
-        "cidade",
         "status_eace",
-        "prioridade",
         "status_omada",
-        "aberto_em",
-        "resolvido_em",
-        "previsao_fechamento",
+        "prioridade",
+        "analista_id",
         "falha",
         "analise_inicial",
         "devolutiva_tecnica",
-        "fase",
+        "ultima_nota_texto",
         "status_geral",
+        "tem_whatsapp",
+        "sincronizado_em",
         "updated_at",
       ]),
-      omada_resumo: this.omada.summary(asRecord(value).omada_resumo),
-    }));
+      omada_resumo: this.omada.summary(value.omada_resumo),
+    };
+  }
+  private matches(value: Record<string, unknown>, query: ChamadosQueryDto) {
+    return (
+      this.scope.chamado(value) &&
+      (query.inep === undefined || value.escola_inep === query.inep) &&
+      (query.ticket === undefined || String(value.ticket) === query.ticket) &&
+      (query.analista_id === undefined ||
+        String(value.analista_id) === query.analista_id) &&
+      (query.status === undefined || value.status_geral === query.status)
+    );
+  }
+  private upstreamFilters(query: ChamadosQueryDto) {
+    // Empty by default: forwarding guessed filters can silently broaden upstream queries.
+    const mapping = JSON.parse(
+      this.config.get<string>("SIMHUB_CHAMADOS_FILTER_MAP", "{}"),
+    ) as Record<string, string>;
+    const result: Record<string, string> = {};
+    for (const key of ["inep", "analista_id", "ticket", "status"] as const) {
+      if (mapping[key] && query[key] !== undefined)
+        result[mapping[key]] = query[key];
+    }
+    return result;
+  }
+  list(query: ChamadosQueryDto) {
+    const filters = {
+      inep: query.inep,
+      analista_id: query.analista_id,
+      ticket: query.ticket,
+      status: query.status,
+    };
+    return this.cache.get(
+      `chamados:${JSON.stringify([query.page, query.limit, filters])}`,
+      async () => {
+        const data: ReturnType<ChamadosService["projection"]>[] = [];
+        let total = 0;
+        if (
+          this.scope.enabled() &&
+          (!query.inep || this.scope.school(query.inep))
+        ) {
+          for await (const value of this.pages.read(
+            "chamados",
+            this.upstreamFilters(query),
+          )) {
+            if (!this.matches(value, query)) continue;
+            if (
+              total >= (query.page - 1) * query.limit &&
+              data.length < query.limit
+            )
+              data.push(this.projection(value));
+            total++;
+          }
+        }
+        return {
+          data,
+          total,
+          page: query.page,
+          limit: query.limit,
+          totalPages: Math.ceil(total / query.limit),
+        };
+      },
+    );
+  }
+  byTicket(ticket: string) {
+    if (!this.scope.enabled()) throw new NotFoundException();
+    return this.cache.get(`chamado:${ticket}`, async () => {
+      const query = Object.assign(new ChamadosQueryDto(), { ticket });
+      for await (const value of this.pages.read(
+        "chamados",
+        this.upstreamFilters(query),
+      )) {
+        if (this.matches(value, query)) return this.projection(value);
+      }
+      throw new NotFoundException();
+    });
+  }
+  authorizedSchools(): Promise<string[]> {
+    return this.cache.get("chamados:authorized-schools", async () => {
+      if (!this.scope.enabled()) return [];
+      const schools = new Set<string>();
+      for await (const value of this.pages.read("chamados")) {
+        if (this.scope.chamado(value)) schools.add(value.escola_inep as string);
+      }
+      return [...schools];
+    });
   }
 }
 
 @ApiTags("Chamados")
 @ApiSecurity("acca-key")
+@ApiUnauthorizedResponse({ description: "API Key ausente ou inválida" })
 @Controller("chamados")
 export class ChamadosController {
   constructor(private readonly service: ChamadosService) {}
   @Get()
-  @ApiOperation({ summary: "Consultar chamados do SimHub com resumo Omada" })
-  list(@Query() query: PaginationDto) {
+  @ApiOperation({
+    summary: "Consultar chamados autorizados N1/ACCA",
+    description:
+      "Filtros exatos combinados por AND. Totais e paginação referem-se somente ao escopo autorizado. status corresponde a status_geral.",
+  })
+  @ApiOkResponse({ type: ChamadosPageDto })
+  list(@Query() query: ChamadosQueryDto) {
     return this.service.list(query);
+  }
+
+  @Get(":ticket")
+  @ApiOperation({ summary: "Consultar chamado autorizado pelo ticket" })
+  @ApiOkResponse({ type: ChamadoDto })
+  @ApiNotFoundResponse({
+    description: "Chamado não encontrado no escopo autorizado",
+  })
+  byTicket(@Param() params: TicketParamsDto) {
+    return this.service.byTicket(params.ticket);
   }
 }
 
 @Module({
-  imports: [SimHubModule, OmadaModule],
+  imports: [SimHubQueryModule, OmadaModule],
   controllers: [ChamadosController],
   providers: [ChamadosService],
+  exports: [ChamadosService],
 })
 export class ChamadosModule {}

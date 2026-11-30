@@ -20,18 +20,24 @@ npm run start:dev
 
 `DATABASE_URL` deve apontar para um banco existente. Em desenvolvimento, `docker compose up -d postgres` disponibiliza PostgreSQL na porta 5432. A senha deve coincidir com `POSTGRES_PASSWORD` do `.env`. Codifique caracteres reservados da senha na URL.
 
-| Variável                          | Uso                                                                       |
-| --------------------------------- | ------------------------------------------------------------------------- |
-| `SIMHUB_BASE_URL`                 | `https://simhub-iu.gtsnet.com.br/api/v1`; HTTPS obrigatório               |
-| `SIMHUB_LOGIN`, `SIMHUB_PASSWORD` | Credenciais exclusivas do serviço, obrigatórias                           |
-| `ACCA_API_KEY`                    | Chave independente enviada pela ACCA em `x-api-key`; mínimo 32 caracteres |
-| `ACCA_WEBHOOK_SECRET`             | Segredo independente para HMAC; mínimo 32 caracteres                      |
-| `PORT`                            | Porta HTTP; padrão `3000`                                                 |
-| `DATABASE_URL`                    | Conexão PostgreSQL obrigatória                                            |
-| `POSTGRES_PASSWORD`               | Senha do PostgreSQL criado pelo Compose                                   |
-| `HTTP_TIMEOUT_MS`                 | Timeout Axios; padrão `10000`                                             |
-| `SIMHUB_SESSION_TTL_MS`           | Limite de reutilização local da sessão; padrão `900000`                   |
-| `SWAGGER_ENABLED`                 | `true` habilita `/api/docs` e `/api/docs-json`; padrão `false`            |
+| Variável                          | Uso                                                                               |
+| --------------------------------- | --------------------------------------------------------------------------------- |
+| `SIMHUB_BASE_URL`                 | `https://simhub-iu.gtsnet.com.br/api/v1`; HTTPS obrigatório                       |
+| `SIMHUB_LOGIN`, `SIMHUB_PASSWORD` | Credenciais exclusivas do serviço, obrigatórias                                   |
+| `ACCA_API_KEY`                    | Chave independente enviada pela ACCA em `x-api-key`; mínimo 32 caracteres         |
+| `ACCA_WEBHOOK_SECRET`             | Segredo independente para HMAC; mínimo 32 caracteres                              |
+| `PORT`                            | Porta HTTP; padrão `3000`                                                         |
+| `DATABASE_URL`                    | Conexão PostgreSQL obrigatória                                                    |
+| `POSTGRES_PASSWORD`               | Senha do PostgreSQL criado pelo Compose                                           |
+| `HTTP_TIMEOUT_MS`                 | Timeout Axios; padrão `10000`                                                     |
+| `SIMHUB_SESSION_TTL_MS`           | Limite de reutilização local da sessão; padrão `900000`                           |
+| `ACCA_N1_ALLOWED_INEPS`           | INEPs autorizados pela ACCA, separados por vírgula; vazio bloqueia consultas N1   |
+| `ACCA_N1_ALLOWED_TICKETS`         | Opcional: tickets separados por vírgula; restringe ainda mais os INEPs permitidos |
+| `SIMHUB_QUERY_CACHE_TTL_MS`       | TTL de consultas em memória; padrão `30000`, máximo `300000`                      |
+| `SIMHUB_CACHE_MAX_ENTRIES`        | Máximo de entradas e de consultas distintas em andamento; padrão `200`            |
+| `SIMHUB_MAX_QUERY_PAGES`          | Limite de páginas originais por varredura; padrão `1000`; excedê-lo retorna 503   |
+| `SIMHUB_CHAMADOS_FILTER_MAP`      | JSON com nomes de filtros confirmados no SimHub; padrão `{}`                      |
+| `SWAGGER_ENABLED`                 | `true` habilita `/api/docs` e `/api/docs-json`; padrão `false`                    |
 
 Para gerar cada segredo da ACCA: `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Use valores diferentes para chave de API e HMAC. Guarde o `.env` localmente; em implantação, injete segredos pelo ambiente/gerenciador de segredos. As credenciais do SimHub nunca são fornecidas à ACCA.
 
@@ -45,24 +51,42 @@ docker compose logs -f app
 docker compose down
 ```
 
-O Compose aguarda PostgreSQL saudável, aplica migrations em um contêiner separado e inicia a aplicação como usuário sem privilégios. Os volumes são preservados no encerramento. A porta publicada usa `PORT` do ambiente; a aplicação dentro do contêiner usa 3000. As portas ficam vinculadas a loopback. Para disponibilizar à ACCA, publique por um proxy HTTPS autenticado no ambiente de implantação. O Swagger, quando habilitado, é público e não guarda autorização no navegador.
+O Compose aguarda PostgreSQL saudável, aplica migrations em um contêiner separado e inicia a aplicação como usuário sem privilégios. Os volumes são preservados no encerramento. A porta publicada usa `PORT` do ambiente; a aplicação dentro do contêiner usa 3000. As portas ficam vinculadas a loopback. Para disponibilizar à ACCA, publique por um proxy HTTPS no ambiente de implantação. Health e Swagger também exigem `x-api-key`; o healthcheck do Compose envia a chave pelo ambiente, sem inseri-la no comando. Para abrir o Swagger no navegador, utilize um cliente/proxy local que envie esse cabeçalho inclusive nos assets; não coloque a chave na URL. O Swagger não guarda autorização no navegador.
 
 ## Contrato oferecido à ACCA
 
-Prefixo `/api/v1`. Todas as operações de integração exigem `x-api-key: <ACCA_API_KEY>`. Health é público. O serviço não oferece endpoint para obter a sessão do SimHub.
+Prefixo `/api/v1`. Todas as rotas exigem `x-api-key: <ACCA_API_KEY>`, incluindo health e, quando habilitados, `/api/docs`, `/api/docs-json` e `/api/docs-yaml`. O serviço não oferece endpoint para obter a sessão do SimHub.
 
-| Método e rota                   | Comportamento                                                |
-| ------------------------------- | ------------------------------------------------------------ |
-| `GET /chamados?page=1&limit=20` | Consulta `GET /chamados` no SimHub                           |
-| `GET /contatos?page=1&limit=20` | Consulta `GET /agenda-contatos` no SimHub                    |
-| `POST /chamados/:id/notas`      | Envia `{ "nota": "..." }` ao SimHub; exige `Idempotency-Key` |
-| `POST /webhooks/acca`           | Valida e persiste o recebimento de evento; responde 202      |
-| `GET /health/live`              | Processo ativo                                               |
-| `GET /health/ready`             | Testa PostgreSQL; 503 se indisponível                        |
+| Método e rota                   | Comportamento                                                   |
+| ------------------------------- | --------------------------------------------------------------- |
+| `GET /chamados?page=1&limit=20` | Consulta `GET /chamados` no SimHub                              |
+| `GET /chamados/:ticket`         | Consulta pelo ticket exato, dentro do escopo N1 autorizado      |
+| `GET /contatos/:inep`           | Responsáveis da escola vinculada a chamado autorizado           |
+| `GET /contatos?page=1&limit=20` | Lista paginada dos contatos de escolas com chamados autorizados |
+| `POST /chamados/:id/notas`      | Envia `{ "nota": "..." }` ao SimHub; exige `Idempotency-Key`    |
+| `POST /webhooks/acca`           | Valida e persiste o recebimento de evento; responde 202         |
+| `GET /health/live`              | Processo ativo                                                  |
+| `GET /health/ready`             | Testa PostgreSQL; 503 se indisponível                           |
 
-As consultas retornam `{ data, total, page, limit, totalPages }`. `page` começa em 1 e `limit` aceita 1 a 100. Apenas esses parâmetros são aceitos; filtros extras dependem de confirmação do contrato do SimHub. Não são percorridas todas as páginas automaticamente.
+As listagens retornam `{ data, total, page, limit, totalPages }`. `page` começa em 1 e `limit` aceita 1 a 100. Os endpoints por ticket e INEP retornam um único objeto. A listagem de chamados aceita `inep` (oito dígitos, mantendo zeros iniciais), `analista_id`, `ticket` e `status`. Os filtros são exatos e combinados por AND; `status` corresponde a `status_geral`. Parâmetros desconhecidos ou inválidos retornam 400.
 
-Chamados expõem uma lista explícita de campos necessários ao N1: identificadores, escola, localização, provedor, status, prioridade, datas, falha, análise, devolutiva e resumo Omada. Contatos expõem escola e responsáveis com identificador, título, nome, telefone e ordem. Cabeçalhos, cookies, tokens, configurações Axios e campos extras do fornecedor não são repassados. Os dados pessoais permitidos não são registrados em logs.
+Exemplo: `GET /api/v1/chamados?inep=00123456&analista_id=7&status=Aberto&page=1&limit=20`, com `x-api-key`. O valor do status deve ser o texto efetivamente retornado pelo SimHub, respeitando maiúsculas e minúsculas.
+
+Cada consulta sem cache percorre as páginas originais com `page` e `limit=20`, filtra o escopo N1 e calcula totais apenas dos registros autorizados e correspondentes aos filtros. Isso permite buscar tickets e contatos além da primeira página sem revelar contagens globais. Consultas individuais encerram a busca ao encontrar o registro. Respostas inconsistentes, páginas faltantes ou alteração dos totais durante a varredura retornam 502; o limite de páginas retorna 503, sem resultados parciais. A API original não oferece aqui um contrato de snapshot: mudanças que mantenham o mesmo total entre páginas ainda podem alterar a composição dos resultados.
+
+Os nomes e a semântica dos filtros originais não foram fornecidos nem confirmados com credenciais reais. Por padrão, somente `page` e `limit` são enviados ao SimHub e os filtros são aplicados localmente. Após confirmar que os filtros originais fazem correspondência exata, configure, por exemplo, `SIMHUB_CHAMADOS_FILTER_MAP={"inep":"escola_inep","analista_id":"analista_id","ticket":"ticket","status":"status_geral"}` **somente se esses nomes forem confirmados pelo fornecedor**. Esse exemplo não afirma que o SimHub os suporta. A filtragem local e a autorização continuam sendo aplicadas mesmo com o mapeamento. A agenda recebe apenas os parâmetros de paginação fornecidos no contrato.
+
+### Escopo N1 e cache
+
+Antes de usar as consultas, configure `ACCA_N1_ALLOWED_INEPS` com a lista aprovada pela ACCA. Não há heurística que deduza autorização a partir de status, regional ou provedor. Vazio retorna listas vazias e 404 nas consultas individuais, sem consultar o SimHub. `ACCA_N1_ALLOWED_TICKETS`, quando preenchido, limita os chamados à interseção entre tickets e INEPs autorizados; um ticket nunca libera outra escola. Essas listas são configuração administrativa, não parâmetros enviados pelo consumidor. Alterações exigem reinício do processo, descartando também o cache. Ausência e falta de autorização retornam o mesmo 404.
+
+Contatos são vinculados por igualdade exata entre `escola_inep` de um chamado autorizado e `inep` da agenda. Escola autorizada sem chamado correspondente não disponibiliza contatos. Os identificadores INEP devem vir como strings de oito dígitos na API original.
+
+O cache temporário é local a cada processo, com TTL, limite de entradas, descarte LRU e compartilhamento de consultas simultâneas equivalentes. Guarda apenas páginas externas projetadas, resultados individuais permitidos e os INEPs dos chamados autorizados necessários ao vínculo. Páginas brutas do fornecedor são processadas uma por vez e descartadas; falhas não são armazenadas. A relação escola/chamado e o resultado de contatos têm TTLs próprios, portanto a atualização desse vínculo pode levar até duas vezes o TTL. Os dados de consulta não são gravados em PostgreSQL; o banco continua restrito aos recibos de eventos e idempotência de notas.
+
+Chamados expõem somente `id`, `ticket`, `escola_inep`, `escola_nome`, `cidade`, `uf`, `regional`, `provedor`, `status_eace`, `status_omada`, `prioridade`, `analista_id`, `falha`, `analise_inicial`, `devolutiva_tecnica`, `ultima_nota_texto`, `status_geral`, `tem_whatsapp`, `omada_resumo`, `sincronizado_em` e `updated_at`. Campos ausentes são omitidos; resumo Omada ausente é `null`. Contatos expõem `inep`, `escola`, `municipio`, `uf`, `provedor` e `pessoas`, com `id`, `titulo`, `nome`, `whatsapp`, `observacao` e `ordem`. Cabeçalhos, cookies, tokens, configurações Axios e campos extras do fornecedor não são repassados. Os dados pessoais permitidos não são registrados em logs.
+
+O array `pessoas` mantém exatamente a ordem recebida e preserva o campo `ordem`. WhatsApp é normalizado com `libphonenumber-js/max` para E.164, usando Brasil para formatos nacionais com DDD; aceita `+55`, `0055`, `55` sem sinal e números internacionais explícitos. Não inventa DDD nem dígitos ausentes. Valores ausentes, inválidos, ambíguos ou com ramal viram `null`. A validação do formato não confirma a existência de uma conta no WhatsApp.
 
 O `OmadaModule` projeta exclusivamente `omada_resumo` dos chamados (`gwOnline`, `gwTotal`, `apOnline`, `apTotal`, `swOnline`, `swTotal`). Não há chamada direta a uma API Omada porque esse endpoint não foi fornecido. Os contratos usados são as rotas e amostras fornecidas nesta solicitação; não foram feitas chamadas de negócio com credenciais reais.
 
@@ -150,4 +174,4 @@ npm run db:deploy
 npm run test:integration
 ```
 
-Os testes padrão substituem somente dependências externas e exercitam o pipeline HTTP real: autenticação ACCA, DTOs, HMAC sobre bytes originais, projeção segura, erros, Swagger, login simultâneo, cookies, expiração, 401 e limites de retry. A suíte de PostgreSQL verifica concorrência, unicidade, reentrega e bloqueio de notas incertas em novas instâncias do serviço. Ela limpa somente os registros que criou.
+Os testes padrão substituem dependências externas e exercitam o pipeline HTTP real: API Key inclusive no Swagger e health, DTOs, escopo N1, filtros, paginação completa e contagens autorizadas, consulta por ticket, vínculo por INEP, ordem dos responsáveis, normalização E.164, cache, HMAC, projeção segura, erros, login simultâneo, cookies, expiração, 401 e limites de retry. A suíte de PostgreSQL verifica concorrência, unicidade, reentrega e bloqueio de notas incertas em novas instâncias do serviço. Ela limpa somente os registros que criou.

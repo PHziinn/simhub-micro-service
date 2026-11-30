@@ -39,4 +39,22 @@ describe("environment", () => {
       expect(() => validateEnvironment({ ...valid, PORT })).toThrow("PORT");
     },
   );
+  it.each([
+    { ACCA_N1_ALLOWED_INEPS: "*" },
+    { ACCA_N1_ALLOWED_INEPS: "12345678," },
+    { ACCA_N1_ALLOWED_TICKETS: "*" },
+    { SIMHUB_QUERY_CACHE_TTL_MS: "0" },
+    { SIMHUB_CACHE_MAX_ENTRIES: "-1" },
+    { SIMHUB_MAX_QUERY_PAGES: "1.5" },
+    { SIMHUB_CHAMADOS_FILTER_MAP: '{"ticket":"page"}' },
+    { SIMHUB_CHAMADOS_FILTER_MAP: '{"ticket":"constructor"}' },
+    { SIMHUB_CHAMADOS_FILTER_MAP: '{"unknown":"ticket"}' },
+    { SIMHUB_CHAMADOS_FILTER_MAP: '{"ticket":"ticket","status":"ticket"}' },
+    { SIMHUB_CHAMADOS_FILTER_MAP: "[]" },
+    { SIMHUB_CHAMADOS_FILTER_MAP: "null" },
+  ])("rejects unsafe scope/cache/filter configuration %j", (config) => {
+    expect(() => validateEnvironment({ ...valid, ...config })).toThrow(
+      "Configuração inválida",
+    );
+  });
 });

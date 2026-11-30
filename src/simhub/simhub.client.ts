@@ -22,7 +22,7 @@ export class SimHubClient {
   async request<T>(
     method: "GET" | "POST",
     path: string,
-    options: { params?: Record<string, number>; data?: unknown } = {},
+    options: { params?: Record<string, string | number>; data?: unknown } = {},
   ): Promise<T> {
     // Internal callers only; never expose an arbitrary proxy URL to ACCA.
     if (!/^(?:chamados|agenda-contatos|chamados\/[1-9]\d*\/notas)$/.test(path))
