@@ -1,0 +1,36 @@
+generator client {
+  provider = "prisma-client"
+  output = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Receipt only: no claim that the event has been applied to SimHub.
+model IntegrationEvent {
+  id          String   @id @default(uuid()) @db.Uuid
+  source      String   @db.VarChar(32)
+  eventId     String   @db.VarChar(128)
+  type        String   @db.VarChar(80)
+  ticketId    String   @db.VarChar(128)
+  occurredAt  DateTime @db.Timestamptz(3)
+  payloadHash String   @db.Char(64)
+  status      String   @default("RECEIVED") @db.VarChar(32)
+  receivedAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([source, eventId])
+  @@index([status, receivedAt])
+}
+
+// No note body or raw SimHub response is stored here.
+model NoteOperation {
+  id          String   @id @default(uuid()) @db.Uuid
+  key         String   @unique @db.VarChar(128)
+  ticketId    String   @db.VarChar(128)
+  requestHash String   @db.Char(64)
+  status      String   @default("PENDING") @db.VarChar(32)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+}
