@@ -191,14 +191,19 @@ describe("SimHub authentication and client", () => {
     expect(request).toHaveBeenCalledTimes(2);
   });
 
-  it("does not replay a note after a timeout or 5xx", async () => {
-    const { client, request } = setup();
-    request.mockRejectedValue(httpError());
-    await expect(
-      client.request("POST", "chamados/1183/notas", { data: { nota: "text" } }),
-    ).rejects.toMatchObject({ status: 502 });
-    expect(request).toHaveBeenCalledTimes(1);
-  });
+  it.each([undefined, 401, 403, 500, 502, 503])(
+    "does not replay a note after error %s",
+    async (status) => {
+      const { client, request } = setup();
+      request.mockRejectedValue(httpError(status));
+      await expect(
+        client.request("POST", "chamados/1183/notas", {
+          data: { nota: "text" },
+        }),
+      ).rejects.toMatchObject({ status: status === 401 ? 503 : 502 });
+      expect(request).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("blocks arbitrary destinations before login", async () => {
     const { auth, client, post } = setup();

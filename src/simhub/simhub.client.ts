@@ -45,7 +45,8 @@ export class SimHubClient {
         const status = isAxiosError(error) ? error.response?.status : undefined;
         if (status === 401) {
           this.auth.invalidate(session.generation);
-          if (attempt === 0) continue;
+          // A write must never be replayed, even after an authentication error.
+          if (method === "GET" && attempt === 0) continue;
         }
         this.logger.warn({
           event: "simhub_request_failed",

@@ -609,12 +609,14 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
   });
 
   it("adds a note using the supplied upstream contract and returns only a receipt", async () => {
+    upstream.mockResolvedValueOnce(
+      paged([{ id: 1183, ticket: "20260091481", escola_inep: "00123456" }]),
+    );
     upstream.mockResolvedValueOnce({ token: "private" });
     const result = await request(app.getHttpServer())
-      .post("/api/v1/chamados/1183/notas")
+      .post("/api/v1/chamados/20260091481/notas")
       .set("x-api-key", key)
-      .set("idempotency-key", "note-key-001")
-      .send({ nota: "text" })
+      .send({ nota: "text", idempotency_key: "note-key-001" })
       .expect(201);
     expect(result.body).toEqual({
       operationId: "operation-1",
@@ -624,15 +626,24 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
     expect(upstream).toHaveBeenCalledWith("POST", "chamados/1183/notas", {
       data: { nota: "text" },
     });
+    expect(upstream).toHaveBeenCalledTimes(2);
+    expect(noteCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        ticketId: "20260091481",
+        key: "note-key-001",
+      }),
+    });
   });
 
   it("keeps ambiguous note outcomes blocked", async () => {
+    upstream.mockResolvedValueOnce(
+      paged([{ id: 1183, ticket: "20260091481", escola_inep: "00123456" }]),
+    );
     upstream.mockRejectedValueOnce(new Error("private remote error"));
     await request(app.getHttpServer())
-      .post("/api/v1/chamados/1183/notas")
+      .post("/api/v1/chamados/20260091481/notas")
       .set("x-api-key", key)
-      .set("idempotency-key", "note-key-002")
-      .send({ nota: "text" })
+      .send({ nota: "text", idempotency_key: "note-key-002" })
       .expect(500);
     expect(noteUpdate).toHaveBeenCalledWith({
       where: { id: "operation-1" },
@@ -641,11 +652,83 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
     noteCreate.mockRejectedValueOnce({ code: "P2002" });
     noteFind.mockResolvedValueOnce({ requestHash: "different" });
     await request(app.getHttpServer())
-      .post("/api/v1/chamados/1183/notas")
+      .post("/api/v1/chamados/20260091481/notas")
       .set("x-api-key", key)
-      .set("idempotency-key", "note-key-002")
-      .send({ nota: "text" })
+      .send({ nota: "text", idempotency_key: "note-key-002" })
       .expect(409);
+    expect(upstream).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([undefined, "wrong-key"])(
+    "requires API key for notes (%s)",
+    async (apiKey) => {
+      const req = request(app.getHttpServer()).post(
+        "/api/v1/chamados/20260091481/notas",
+      );
+      if (apiKey) req.set("x-api-key", apiKey);
+      await req.send({ nota: "text", idempotency_key: "unique" }).expect(401);
+      expect(upstream).not.toHaveBeenCalled();
+      expect(noteCreate).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    { nota: "", idempotency_key: "unique" },
+    { nota: " \n\t", idempotency_key: "unique" },
+    { nota: "x".repeat(10001), idempotency_key: "unique" },
+    { nota: 12, idempotency_key: "unique" },
+    { nota: "text", idempotency_key: "" },
+    { nota: "text", idempotency_key: "x".repeat(129) },
+    { nota: "text", idempotency_key: null },
+    { nota: "text", idempotency_key: "unique", status: "Fechado" },
+    { nota: "text", idempotency_key: "unique", prioridade: "Alta" },
+    { nota: "text", idempotency_key: "unique", analista_id: 1 },
+  ])("rejects invalid note payload %# before side effects", async (body) => {
+    await request(app.getHttpServer())
+      .post("/api/v1/chamados/20260091481/notas")
+      .set("x-api-key", key)
+      .send(body)
+      .expect(400);
+    expect(upstream).not.toHaveBeenCalled();
+    expect(noteCreate).not.toHaveBeenCalled();
+  });
+
+  it.each(["MISSING", "FORBIDDEN"])(
+    "blocks note to %s ticket",
+    async (ticket) => {
+      upstream.mockResolvedValueOnce(
+        paged([{ id: 1183, ticket: "FORBIDDEN", escola_inep: "87654321" }]),
+      );
+      await request(app.getHttpServer())
+        .post(`/api/v1/chamados/${ticket}/notas`)
+        .set("x-api-key", key)
+        .send({ nota: "text", idempotency_key: "unique" })
+        .expect(404);
+      expect(upstream).toHaveBeenCalledTimes(1);
+      expect(upstream.mock.calls[0]?.[0]).toBe("GET");
+      expect(noteCreate).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    undefined,
+    null,
+    0,
+    -1,
+    1.5,
+    Number.MAX_SAFE_INTEGER + 1,
+    "../1183",
+    "1183/notas",
+  ])("blocks invalid internal ID %s", async (id) => {
+    upstream.mockResolvedValueOnce(
+      paged([{ id, ticket: "20260091481", escola_inep: "00123456" }]),
+    );
+    await request(app.getHttpServer())
+      .post("/api/v1/chamados/20260091481/notas")
+      .set("x-api-key", key)
+      .send({ nota: "text", idempotency_key: "unique" })
+      .expect(502);
+    expect(noteCreate).not.toHaveBeenCalled();
     expect(upstream).toHaveBeenCalledTimes(1);
   });
 
@@ -701,6 +784,18 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
     expect(result.body.paths["/api/v1/chamados"].get.security).toEqual([
       { "acca-key": [] },
     ]);
+    const notes = result.body.paths["/api/v1/chamados/{ticket}/notas"].post;
+    expect(notes.security).toEqual([{ "acca-key": [] }]);
+    expect(notes.requestBody.content["application/json"].schema).toEqual({
+      $ref: "#/components/schemas/AddNoteDto",
+    });
+    expect(result.body.components.schemas.AddNoteDto.required).toEqual([
+      "nota",
+      "idempotency_key",
+    ]);
+    expect(notes.responses["201"].content["application/json"].schema).toEqual({
+      $ref: "#/components/schemas/NoteReceiptDto",
+    });
     expect(
       result.body.paths["/api/v1/chamados/{ticket}"].get.responses["200"]
         .content["application/json"].schema,

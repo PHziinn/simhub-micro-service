@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import { PrismaService } from "../src/database/prisma.service";
 import { WebhooksService } from "../src/webhooks/webhooks.module";
 import { NotasService } from "../src/notas/notas.module";
+import { ChamadosService } from "../src/chamados/chamados.module";
+import { QueryCache } from "../src/simhub/simhub-query.module";
 import { SimHubClient } from "../src/simhub/simhub.client";
 
 describe("PostgreSQL concurrency and idempotency", () => {
@@ -52,45 +54,68 @@ describe("PostgreSQL concurrency and idempotency", () => {
     ).toBe(1);
   });
 
+  const chamados = {
+    byTicket: jest.fn().mockResolvedValue({ id: 1183 }),
+  } as unknown as ChamadosService;
+  const cache = { clear: jest.fn() } as unknown as QueryCache;
+
   it("executes a note once under concurrency, caches success and rejects mismatched content", async () => {
     const call = jest.fn(async () => {
       await new Promise((resolve) => setTimeout(resolve, 100));
       return {};
     });
-    const service = new NotasService(prisma, {
-      request: call,
-    } as unknown as SimHubClient);
+    const service = new NotasService(
+      prisma,
+      {
+        request: call,
+      } as unknown as SimHubClient,
+      chamados,
+      cache,
+    );
     const key = prefix + "-note";
     const results = await Promise.allSettled(
       Array.from({ length: 20 }, () =>
-        service.add("1183", key, { nota: "same note" }),
+        service.add("20260091481", { nota: "same note", idempotency_key: key }),
       ),
     );
     expect(call).toHaveBeenCalledTimes(1);
     expect(results.some((result) => result.status === "fulfilled")).toBe(true);
-    expect(await service.add("1183", key, { nota: "same note" })).toMatchObject(
-      { duplicate: true },
-    );
+    expect(
+      await service.add("20260091481", {
+        nota: "same note",
+        idempotency_key: key,
+      }),
+    ).toMatchObject({ duplicate: true });
     await expect(
-      service.add("1183", key, { nota: "changed" }),
+      service.add("20260091481", { nota: "changed", idempotency_key: key }),
     ).rejects.toMatchObject({ status: 409 });
     expect(call).toHaveBeenCalledTimes(1);
   });
 
   it("blocks replay after an uncertain delivery, including from another service instance", async () => {
     const call = jest.fn().mockRejectedValue(new Error("network timeout"));
-    const service = new NotasService(prisma, {
-      request: call,
-    } as unknown as SimHubClient);
-    const key = prefix + "-uncertain";
-    await expect(service.add("1183", key, { nota: "note" })).rejects.toThrow(
-      "network timeout",
+    const service = new NotasService(
+      prisma,
+      {
+        request: call,
+      } as unknown as SimHubClient,
+      chamados,
+      cache,
     );
-    const replacement = new NotasService(prisma, {
-      request: call,
-    } as unknown as SimHubClient);
+    const key = prefix + "-uncertain";
     await expect(
-      replacement.add("1183", key, { nota: "note" }),
+      service.add("20260091481", { nota: "note", idempotency_key: key }),
+    ).rejects.toThrow("network timeout");
+    const replacement = new NotasService(
+      prisma,
+      {
+        request: call,
+      } as unknown as SimHubClient,
+      chamados,
+      cache,
+    );
+    await expect(
+      replacement.add("20260091481", { nota: "note", idempotency_key: key }),
     ).rejects.toMatchObject({ status: 409 });
     expect(call).toHaveBeenCalledTimes(1);
     expect(

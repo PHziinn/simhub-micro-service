@@ -65,7 +65,7 @@ Prefixo `/api/v1`. Todas as rotas exigem `x-api-key: <ACCA_API_KEY>`, incluindo 
 | `GET /chamados/:ticket/omada`   | Snapshot Omada derivado do SimHub, com validade temporal e quatro estados |
 | `GET /contatos/:inep`           | Responsáveis da escola vinculada a chamado autorizado           |
 | `GET /contatos?page=1&limit=20` | Lista paginada dos contatos de escolas com chamados autorizados |
-| `POST /chamados/:id/notas`      | Envia `{ "nota": "..." }` ao SimHub; exige `Idempotency-Key`    |
+| `POST /chamados/:ticket/notas`  | Resolve ticket autorizado; recebe `nota` e `idempotency_key` no JSON    |
 | `POST /webhooks/acca`           | Valida e persiste o recebimento de evento; responde 202         |
 | `GET /health/live`              | Processo ativo                                                  |
 | `GET /health/ready`             | Testa PostgreSQL; 503 se indisponível                           |
@@ -95,19 +95,18 @@ O `OmadaModule` projeta `omada_resumo` dos chamados (`gwOnline`, `gwTotal`, `apO
 ### Notas e idempotência
 
 ```http
-POST /api/v1/chamados/1183/notas
+POST /api/v1/chamados/20260091481/notas
 x-api-key: <ACCA_API_KEY>
-Idempotency-Key: acca-nota-1183-001
 Content-Type: application/json
 
-{"nota":"Tentativa de contato sem retorno."}
+{"nota":"Foi realizado contato com o responsável pela unidade escolar.","idempotency_key":"identificador-unico"}
 ```
 
-`nota` exige texto não vazio de até 10.000 caracteres. O ID é um inteiro positivo representado como string; a chave de idempotência aceita 8 a 128 caracteres alfanuméricos, hífen e sublinhado. Resposta 201: `{ operationId, status: "SUCCEEDED", duplicate }`, sem o corpo bruto do SimHub.
+`nota` exige texto não vazio (nem somente espaços) de até 10.000 caracteres. `idempotency_key` é obrigatória no JSON e aceita 1 a 128 caracteres alfanuméricos, hífen e sublinhado. Campos extras são rejeitados. A API Key é validada antes da consulta. O ticket operacional é resolvido por correspondência exata dentro do escopo N1 autorizado, usando a consulta existente e seu cache temporário; ticket ausente ou não autorizado retorna 404 sem reservar chave nem enviar nota. O ID interno deve ser um inteiro positivo válido. Para `ticket: 20260091481` e `id: 1183`, o único POST ao SimHub será `POST /api/v1/chamados/1183/notas`, com apenas `{ "nota": "..." }`. A chave nunca é enviada ao fornecedor. A operação não altera status, prioridade ou analista e não encerra chamados. Resposta 201: `{ operationId, status: "SUCCEEDED", duplicate }`, sem o corpo bruto do SimHub.
 
 A reserva da chave é gravada **antes** do POST, com unicidade no PostgreSQL. Reenvio de uma operação concluída retorna o mesmo identificador com `duplicate: true`. Uma chave reutilizada para outro chamado ou texto retorna 409. Requisições concorrentes com a mesma chave podem receber 409 enquanto a primeira está em andamento; consulte/reenvie a mesma operação depois, sem gerar outra chave.
 
-Timeout, erro de comunicação ou falha após o envio deixam a operação `UNCERTAIN`; interrupção do processo pode deixá-la `PENDING`. Esses estados bloqueiam nova execução e exigem reconciliação manual pelo operador com as notas existentes no SimHub. Não há endpoint administrativo para desbloqueá-los. Não exclua reservas nem gere outra chave para contornar uma situação incerta. O corpo da nota não é persistido: guarda-se somente hash, referência ao chamado e estado. Isso evita duplicação automática; não promete entrega exatamente uma vez sem suporte do fornecedor.
+Timeout, erro de comunicação ou falha após o envio deixam a operação `UNCERTAIN`; interrupção do processo pode deixá-la `PENDING`. Esses estados bloqueiam nova execução e exigem reconciliação manual pelo operador com as notas existentes no SimHub. Não há endpoint administrativo para desbloqueá-los. Não exclua reservas nem gere outra chave para contornar uma situação incerta. O corpo da nota não é persistido: guarda-se somente hash, ticket operacional, chave, identificador da operação, datas e estado. O cache local de consultas é descartado após sucesso para atualizar as notas nas próximas leituras. Isso evita duplicação automática; não promete entrega exatamente uma vez sem suporte do fornecedor.
 
 ### Webhook ACCA
 
@@ -153,7 +152,7 @@ Não há configuração que presuma Bearer ou cookie. O mecanismo é escolhido p
 
 Quando há evidência de ambos, Bearer tem precedência. O sucesso de chamadas posteriores confirma a validade da sessão. **Sem credenciais fornecidas no ambiente, o mecanismo real deste SimHub ainda não foi confirmado em execução.** Não envie credenciais pela conversa; configure-as diretamente no ambiente.
 
-HTTP 401 invalida apenas a geração da sessão usada pela requisição e permite uma única nova autenticação/repetição. Um 401 atrasado não derruba uma sessão recém-renovada. Um segundo 401 encerra a tentativa. Falhas de login têm cooldown de cinco segundos; timeout e 5xx não geram retries automáticos. A repetição de POST após 401 depende de o fornecedor rejeitar a operação antes de produzir efeitos, conforme a semântica de autenticação HTTP.
+HTTP 401 invalida apenas a geração da sessão usada pela requisição. Apenas GET permite uma única nova autenticação/repetição. Um 401 atrasado não derruba uma sessão recém-renovada. Um segundo 401 encerra a tentativa. Falhas de login têm cooldown de cinco segundos; timeout e 5xx não geram retries automáticos. POST de nota nunca é repetido automaticamente, inclusive após 401. Uma nova operação poderá autenticar novamente, mas a chave da operação anterior permanece bloqueada para reconciliação em caso de resultado incerto.
 
 Axios tem timeout, limites de tamanho, HTTPS obrigatório e redirects desabilitados para impedir que credenciais acompanhem redirecionamentos. O proxy de ambiente é desabilitado para esse cliente. Destinos são fixos e internos ao serviço, sem endpoint de proxy arbitrário. Cada réplica mantém sua própria sessão; não há coordenação de login entre processos, portanto confirme se o SimHub permite sessões concorrentes antes de escalar horizontalmente.
 
