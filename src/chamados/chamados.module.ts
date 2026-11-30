@@ -1,6 +1,7 @@
 import {
   Controller,
   Get,
+  Header,
   Injectable,
   Module,
   NotFoundException,
@@ -10,6 +11,8 @@ import {
 import { ConfigService } from "@nestjs/config";
 import {
   ApiNotFoundResponse,
+  ApiBadGatewayResponse,
+  ApiServiceUnavailableResponse,
   ApiOkResponse,
   ApiOperation,
   ApiSecurity,
@@ -30,6 +33,7 @@ import {
   ChamadosQueryDto,
   TicketParamsDto,
 } from "./chamados.dto";
+import { OmadaStatusDto } from "../omada/omada.dto";
 
 @Injectable()
 export class ChamadosService {
@@ -151,6 +155,15 @@ export class ChamadosService {
       return [...schools];
     });
   }
+  async omadaStatus(ticket: string) {
+    const chamado = await this.byTicket(ticket);
+    // Recompute on every request, including cache hits, so old samples expire.
+    return this.omada.status(
+      ticket,
+      chamado,
+      this.config.get<number>("OMADA_STATUS_MAX_AGE_MS", 300000),
+    );
+  }
 }
 
 @ApiTags("Chamados")
@@ -178,6 +191,28 @@ export class ChamadosController {
   })
   byTicket(@Param() params: TicketParamsDto) {
     return this.service.byTicket(params.ticket);
+  }
+
+  @Get(":ticket/omada")
+  @Header("Cache-Control", "no-store")
+  @ApiOperation({
+    summary: "Consultar estado dos equipamentos Omada pelo ticket autorizado",
+    description:
+      "Snapshot do SimHub, sem acesso à controladora. ONLINE não confirma internet. Dados vencidos ou sem sincronizado_em confiável produzem UNKNOWN e stale=true. Não equivale ao POST Omada da ACCA.",
+  })
+  @ApiOkResponse({ type: OmadaStatusDto })
+  @ApiNotFoundResponse({
+    description: "Chamado não encontrado no escopo autorizado",
+  })
+  @ApiBadGatewayResponse({
+    description:
+      "Falha de comunicação ou resposta inválida do SimHub; não significa OFFLINE",
+  })
+  @ApiServiceUnavailableResponse({
+    description: "Consulta ou autenticação SimHub indisponível",
+  })
+  omadaStatus(@Param() params: TicketParamsDto) {
+    return this.service.omadaStatus(params.ticket);
   }
 }
 

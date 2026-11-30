@@ -51,6 +51,7 @@ export function validateEnvironment(env: Record<string, unknown>) {
     ["HTTP_TIMEOUT_MS", 10000, 60000],
     ["SIMHUB_SESSION_TTL_MS", 900000, 86400000],
     ["SIMHUB_QUERY_CACHE_TTL_MS", 30000, 300000],
+    ["OMADA_STATUS_MAX_AGE_MS", 300000, 86400000],
     ["SIMHUB_CACHE_MAX_ENTRIES", 200, 2000],
     ["SIMHUB_MAX_QUERY_PAGES", 1000, 10000],
   ] as const) {

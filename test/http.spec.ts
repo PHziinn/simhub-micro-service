@@ -1,5 +1,10 @@
 import "reflect-metadata";
-import { INestApplication, Logger } from "@nestjs/common";
+import {
+  BadGatewayException,
+  INestApplication,
+  Logger,
+  ServiceUnavailableException,
+} from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Test } from "@nestjs/testing";
 import { createHmac } from "node:crypto";
@@ -203,6 +208,7 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
 
   it.each([
     "/api/v1/chamados/T-21",
+    "/api/v1/chamados/T-21/omada",
     "/api/v1/contatos/00123456",
     "/api/v1/contatos",
     "/api/docs",
@@ -216,6 +222,106 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
       .expect(401);
     expect(upstream).not.toHaveBeenCalled();
   });
+
+  it("serves an authorized Omada snapshot and recomputes freshness on cache hits", async () => {
+    let time = Date.parse("2026-11-30T15:00:00Z");
+    const clock = jest.spyOn(Date, "now").mockImplementation(() => time);
+    const config = app.get(ConfigService);
+    const maxAge = config.get("OMADA_STATUS_MAX_AGE_MS");
+    config.set("OMADA_STATUS_MAX_AGE_MS", 1000);
+    upstream.mockResolvedValue(
+      paged([
+        {
+          ticket: "T-21",
+          escola_inep: "00123456",
+          status_omada: "Nao_Normalizado",
+          status_geral: "Conectada",
+          sincronizado_em: "2026-11-30T15:00:00Z",
+          omada_resumo: {
+            gwOnline: 0,
+            gwTotal: 1,
+            apOnline: 0,
+            apTotal: 1,
+            swOnline: 0,
+            swTotal: 0,
+            token: "private",
+          },
+          senha: "private",
+        },
+      ]),
+    );
+    try {
+      const first = await request(app.getHttpServer())
+        .get("/api/v1/chamados/T-21/omada")
+        .set("x-api-key", key)
+        .expect(200);
+      expect(first.body).toEqual({
+        ticket: "T-21",
+        inep: "00123456",
+        status_omada: "Nao_Normalizado",
+        status_geral: "Conectada",
+        equipment_status: "OFFLINE",
+        omada_resumo: {
+          gwOnline: 0,
+          gwTotal: 1,
+          apOnline: 0,
+          apTotal: 1,
+          swOnline: 0,
+          swTotal: 0,
+        },
+        stale: false,
+        source_updated_at: "2026-11-30T15:00:00.000Z",
+        consulted_at: "2026-11-30T15:00:00.000Z",
+      });
+      expect(first.headers["cache-control"]).toBe("no-store");
+      time += 1001;
+      const second = await request(app.getHttpServer())
+        .get("/api/v1/chamados/T-21/omada")
+        .set("x-api-key", key)
+        .expect(200);
+      expect(second.body).toMatchObject({
+        stale: true,
+        equipment_status: "UNKNOWN",
+        consulted_at: "2026-11-30T15:00:01.001Z",
+      });
+      expect(upstream).toHaveBeenCalledTimes(1);
+    } finally {
+      clock.mockRestore();
+      config.set("OMADA_STATUS_MAX_AGE_MS", maxAge);
+    }
+  });
+
+  it.each(["MISSING", "FORBIDDEN"])(
+    "returns 404 for Omada ticket %s outside the authorized result",
+    async (ticket) => {
+      upstream.mockResolvedValue(
+        paged([{ ticket: "FORBIDDEN", escola_inep: "87654321" }]),
+      );
+      await request(app.getHttpServer())
+        .get(`/api/v1/chamados/${ticket}/omada`)
+        .set("x-api-key", key)
+        .expect(404);
+    },
+  );
+
+  it.each([
+    new BadGatewayException("private"),
+    new ServiceUnavailableException("private"),
+  ])(
+    "does not classify SimHub failure %s as OFFLINE or cache the error",
+    async (error) => {
+      upstream.mockRejectedValue(error);
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const result = await request(app.getHttpServer())
+          .get("/api/v1/chamados/T-21/omada")
+          .set("x-api-key", key)
+          .expect(error.getStatus());
+        expect(result.body.equipment_status).toBeUndefined();
+        expect(JSON.stringify(result.body)).not.toContain("private");
+      }
+      expect(upstream).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it.each([
     "inep=123",
@@ -599,6 +705,18 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
       result.body.paths["/api/v1/chamados/{ticket}"].get.responses["200"]
         .content["application/json"].schema,
     ).toEqual({ $ref: "#/components/schemas/ChamadoDto" });
+    const omada = result.body.paths["/api/v1/chamados/{ticket}/omada"].get;
+    expect(omada.security).toEqual([{ "acca-key": [] }]);
+    expect(omada.responses["200"].content["application/json"].schema).toEqual({
+      $ref: "#/components/schemas/OmadaStatusDto",
+    });
+    expect(Object.keys(omada.responses)).toEqual(
+      expect.arrayContaining(["200", "401", "404", "502", "503"]),
+    );
+    expect(
+      result.body.components.schemas.OmadaStatusDto.properties.equipment_status
+        .enum,
+    ).toEqual(["ONLINE", "OFFLINE", "PARTIAL", "UNKNOWN"]);
     expect(result.body.paths["/api/v1/contatos/{inep}"].get.security).toEqual([
       { "acca-key": [] },
     ]);

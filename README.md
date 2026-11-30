@@ -34,6 +34,7 @@ npm run start:dev
 | `ACCA_N1_ALLOWED_INEPS`           | INEPs autorizados pela ACCA, separados por vírgula; vazio bloqueia consultas N1   |
 | `ACCA_N1_ALLOWED_TICKETS`         | Opcional: tickets separados por vírgula; restringe ainda mais os INEPs permitidos |
 | `SIMHUB_QUERY_CACHE_TTL_MS`       | TTL de consultas em memória; padrão `30000`, máximo `300000`                      |
+| `OMADA_STATUS_MAX_AGE_MS`         | Idade máxima da sincronização Omada; padrão `300000` (5 min), máximo `86400000`    |
 | `SIMHUB_CACHE_MAX_ENTRIES`        | Máximo de entradas e de consultas distintas em andamento; padrão `200`            |
 | `SIMHUB_MAX_QUERY_PAGES`          | Limite de páginas originais por varredura; padrão `1000`; excedê-lo retorna 503   |
 | `SIMHUB_CHAMADOS_FILTER_MAP`      | JSON com nomes de filtros confirmados no SimHub; padrão `{}`                      |
@@ -61,6 +62,7 @@ Prefixo `/api/v1`. Todas as rotas exigem `x-api-key: <ACCA_API_KEY>`, incluindo 
 | ------------------------------- | --------------------------------------------------------------- |
 | `GET /chamados?page=1&limit=20` | Consulta `GET /chamados` no SimHub                              |
 | `GET /chamados/:ticket`         | Consulta pelo ticket exato, dentro do escopo N1 autorizado      |
+| `GET /chamados/:ticket/omada`   | Snapshot Omada derivado do SimHub, com validade temporal e quatro estados |
 | `GET /contatos/:inep`           | Responsáveis da escola vinculada a chamado autorizado           |
 | `GET /contatos?page=1&limit=20` | Lista paginada dos contatos de escolas com chamados autorizados |
 | `POST /chamados/:id/notas`      | Envia `{ "nota": "..." }` ao SimHub; exige `Idempotency-Key`    |
@@ -88,7 +90,7 @@ Chamados expõem somente `id`, `ticket`, `escola_inep`, `escola_nome`, `cidade`,
 
 O array `pessoas` mantém exatamente a ordem recebida e preserva o campo `ordem`. WhatsApp é normalizado com `libphonenumber-js/max` para E.164, usando Brasil para formatos nacionais com DDD; aceita `+55`, `0055`, `55` sem sinal e números internacionais explícitos. Não inventa DDD nem dígitos ausentes. Valores ausentes, inválidos, ambíguos ou com ramal viram `null`. A validação do formato não confirma a existência de uma conta no WhatsApp.
 
-O `OmadaModule` projeta exclusivamente `omada_resumo` dos chamados (`gwOnline`, `gwTotal`, `apOnline`, `apTotal`, `swOnline`, `swTotal`). Não há chamada direta a uma API Omada porque esse endpoint não foi fornecido. Os contratos usados são as rotas e amostras fornecidas nesta solicitação; não foram feitas chamadas de negócio com credenciais reais.
+O `OmadaModule` projeta `omada_resumo` dos chamados (`gwOnline`, `gwTotal`, `apOnline`, `apTotal`, `swOnline`, `swTotal`) e deriva o estado dos equipamentos para `GET /api/v1/chamados/:ticket/omada`. A única fonte é o endpoint autenticado de chamados do SimHub; não há integração direta com a controladora. Veja o [contrato e os exemplos para a ACCA](docs/acca-omada.md), incluindo validade temporal, erros e diferenças em relação ao POST documentado pela ACCA. Não foram feitas chamadas de negócio com credenciais reais.
 
 ### Notas e idempotência
 
