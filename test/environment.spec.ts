@@ -15,7 +15,41 @@ describe("environment", () => {
       SIMHUB_BASE_URL: "https://simhub-iu.gtsnet.com.br/api/v1",
       SWAGGER_ENABLED: false,
       OMADA_STATUS_MAX_AGE_MS: 300000,
+      APP_ENV: "homolog",
+      PUBLIC_BASE_URL: "",
     });
+  });
+  it("accepts a configurable public HTTPS origin", () => {
+    expect(
+      validateEnvironment({
+        ...valid,
+        APP_ENV: "production",
+        PUBLIC_BASE_URL: "https://api.example.org/",
+      }),
+    ).toMatchObject({
+      APP_ENV: "production",
+      PUBLIC_BASE_URL: "https://api.example.org",
+    });
+  });
+  it.each([
+    "http://api.example.org",
+    "https://user:secret@api.example.org",
+    "https://api.example.org/api/v1",
+    "https://api.example.org?token=secret",
+    "https://api.example.org/#fragment",
+    "invalid",
+  ])(
+    "rejects unsafe public origin %s without exposing its value",
+    (PUBLIC_BASE_URL) => {
+      expect(() => validateEnvironment({ ...valid, PUBLIC_BASE_URL })).toThrow(
+        /^Configuração inválida: PUBLIC_BASE_URL exige origem HTTPS sem caminho, credenciais, query ou fragmento$/,
+      );
+    },
+  );
+  it("rejects unknown application environments", () => {
+    expect(() => validateEnvironment({ ...valid, APP_ENV: "unknown" })).toThrow(
+      "APP_ENV",
+    );
   });
   it.each([
     "http://simhub.example",

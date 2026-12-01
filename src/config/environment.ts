@@ -1,5 +1,31 @@
 export function validateEnvironment(env: Record<string, unknown>) {
   const result = { ...env };
+  const appEnv = env.APP_ENV ?? "homolog";
+  if (
+    !["development", "test", "homolog", "production"].includes(String(appEnv))
+  )
+    throw new Error("Configuração inválida: APP_ENV");
+  result.APP_ENV = appEnv;
+  const publicBase = String(env.PUBLIC_BASE_URL ?? "");
+  if (publicBase) {
+    try {
+      const url = new URL(publicBase);
+      if (
+        url.protocol !== "https:" ||
+        url.username ||
+        url.password ||
+        url.search ||
+        url.hash ||
+        url.pathname !== "/"
+      )
+        throw new Error();
+      result.PUBLIC_BASE_URL = url.origin;
+    } catch {
+      throw new Error(
+        "Configuração inválida: PUBLIC_BASE_URL exige origem HTTPS sem caminho, credenciais, query ou fragmento",
+      );
+    }
+  } else result.PUBLIC_BASE_URL = "";
   for (const key of [
     "SIMHUB_LOGIN",
     "SIMHUB_PASSWORD",

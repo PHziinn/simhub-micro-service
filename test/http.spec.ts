@@ -89,6 +89,11 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
   });
 
   it("protects health and reports database unavailability", async () => {
+    await request(app.getHttpServer()).get("/api/v1/health").expect(401);
+    await request(app.getHttpServer())
+      .get("/api/v1/health")
+      .set("x-api-key", key)
+      .expect(200, { status: "ok" });
     await request(app.getHttpServer()).get("/api/v1/health/live").expect(401);
     await request(app.getHttpServer())
       .get("/api/v1/health/live")
@@ -106,6 +111,21 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
     await request(app.getHttpServer()).get("/api/v1/chamados").expect(401);
     expect(upstream).not.toHaveBeenCalled();
   });
+
+  it.each([
+    "/api/v1/chamados",
+    "/api/v1/chamados/T-21",
+    "/api/v1/contatos/00123456",
+    "/docs",
+    "/openapi.json",
+  ])(
+    "prevents shared caching of unauthorized responses at %s",
+    async (path) => {
+      const result = await request(app.getHttpServer()).get(path).expect(401);
+      expect(result.headers["cache-control"]).toBe("no-store");
+      expect(result.headers["cloudflare-cdn-cache-control"]).toBe("no-store");
+    },
+  );
 
   it("validates pagination and rejects unknown query fields", async () => {
     for (const query of [
@@ -155,6 +175,8 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
     expect(JSON.stringify(result.body)).not.toContain("private");
     expect(result.headers["set-cookie"]).toBeUndefined();
     expect(result.headers["x-request-id"]).toBeDefined();
+    expect(result.headers["cache-control"]).toBe("no-store");
+    expect(result.headers["cloudflare-cdn-cache-control"]).toBe("no-store");
   });
 
   it("maps school contacts without forwarding extra personal fields", async () => {
@@ -190,6 +212,8 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
       .set("x-api-key", key)
       .expect(200);
     expect(result.body.data[0].inep).toBe("00123456");
+    expect(result.headers["cache-control"]).toBe("no-store");
+    expect(result.headers["cloudflare-cdn-cache-control"]).toBe("no-store");
     expect(result.body.data[0].pessoas[0].observacao).toBe(
       "Contato preferencial",
     );

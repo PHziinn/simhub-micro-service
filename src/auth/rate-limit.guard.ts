@@ -21,7 +21,7 @@ export class RateLimitGuard implements CanActivate {
     const req = http.getRequest<Request>();
     const res = http.getResponse<Response>();
     // Probes do not consume the business quota. API Key is still mandatory.
-    if (/^\/api\/v1\/health\/(live|ready)\/?$/.test(req.path)) return true;
+    if (/^\/api\/v1\/health(?:\/(live|ready))?\/?$/.test(req.path)) return true;
     const bucket =
       req.method === "POST" && /^\/api\/v1\/webhooks\/acca\/?$/.test(req.path)
         ? "acca-webhook"

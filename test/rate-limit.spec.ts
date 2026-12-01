@@ -46,10 +46,13 @@ describe("Shared rate limit", () => {
     );
     expect(headers.get("Retry-After")).toBe("5");
   });
-  it("does not consume quotas for probes", async () => {
-    await expect(
-      guard.canActivate(context("/api/v1/health/live")),
-    ).resolves.toBe(true);
+  it.each([
+    "/api/v1/health",
+    "/api/v1/health/",
+    "/api/v1/health/live",
+    "/api/v1/health/ready",
+  ])("does not consume quotas for probe %s", async (path) => {
+    await expect(guard.canActivate(context(path))).resolves.toBe(true);
     expect(query).not.toHaveBeenCalled();
   });
   it("uses a separate quota for webhook deliveries", async () => {

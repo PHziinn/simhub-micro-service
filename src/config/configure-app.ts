@@ -32,6 +32,7 @@ export function configureApp(app: INestApplication) {
     ) => {
       res.setHeader("x-request-id", randomUUID());
       res.setHeader("cache-control", "no-store");
+      res.setHeader("cloudflare-cdn-cache-control", "no-store");
       res.setHeader("x-content-type-options", "nosniff");
       next();
     },

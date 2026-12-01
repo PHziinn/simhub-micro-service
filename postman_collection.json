@@ -176,6 +176,15 @@
       ]
     },
     {
+      "name": "GET /api/v1/health",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/health",
+        "description": "baseUrl inclui /api/v1. Dados ilustrativos. Configure segredos somente no ambiente privado do Postman."
+      }
+    },
+    {
       "name": "GET /api/v1/health/live",
       "request": {
         "method": "GET",

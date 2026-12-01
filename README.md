@@ -10,11 +10,12 @@ Camada autenticada de integração NestJS entre ACCA e SimHub. Disponibiliza con
 - [Autenticação X-API-Key](docs/AUTHENTICATION.md).
 - [Webhooks e assinatura oficial X-Acca-Signature](docs/WEBHOOKS.md).
 - [Implantação e operação](docs/DEPLOYMENT.md).
+- [Publicação HTTPS com Cloudflare Tunnel](docs/CLOUDFLARE_TUNNEL.md): domínio, token, cache, WAF e testes externos.
 - [Relatório de entrega e validações](docs/DELIVERY.md).
 - [Contrato Omada](docs/acca-omada.md).
 - [OpenAPI](openapi.json) e [coleção Postman](postman_collection.json).
 
-As URLs públicas de homologação e produção **ainda não foram definidas**. Desenvolvimento: `http://localhost:3000/api/v1`. Swagger em `/docs`, com `SWAGGER_ENABLED=true`; UI, assets e `/openapi.json` exigem API Key. O consumidor nunca recebe credenciais ou sessão internas do SimHub.
+As URLs públicas são configuradas por `PUBLIC_BASE_URL`; os domínios sugeridos `https://simhub-api-homolog.gtsnet.com.br` e `https://simhub-api.gtsnet.com.br` ainda precisam ser provisionados pelo operador. Desenvolvimento Node local: `http://localhost:3000/api/v1`. Swagger vem desabilitado; com `SWAGGER_ENABLED=true`, UI, assets e `/openapi.json` exigem API Key. O consumidor nunca recebe credenciais ou sessão internas do SimHub.
 
 ## Execução
 
@@ -28,14 +29,15 @@ npm run db:deploy
 npm run start:dev
 ```
 
-Para Docker, use `postgres` como hostname em `DATABASE_URL`, usuário/banco `simhub` e a senha de `POSTGRES_PASSWORD` codificada para URL:
+Para Docker, use `postgres` como hostname em `DATABASE_URL`, usuário/banco `simhub` e a senha própria de `POSTGRES_PASSWORD` codificada para URL. Configure `APP_ENV=homolog` (ou `production`), `PUBLIC_BASE_URL` e o token real `CLOUDFLARE_TUNNEL_TOKEN` de um Tunnel gerenciado remotamente, seguindo [o guia Cloudflare](docs/CLOUDFLARE_TUNNEL.md). Configure a Published Application com origem **`http://app:3000`**:
 
 ```powershell
-docker compose -f docker-compose.yml up --build -d
+docker compose config --quiet
+docker compose up -d --build
 docker compose -f docker-compose.yml logs -f app
 ```
 
-A composição contém NestJS, PostgreSQL e um job temporário de migrations. Sem Redis, BullMQ, frontend ou filas externas. As portas são publicadas em loopback; disponibilize à ACCA por proxy HTTPS conforme [implantação](docs/DEPLOYMENT.md).
+A composição contém NestJS (`app`), PostgreSQL, migrations e a imagem oficial `cloudflare/cloudflared`. Nenhuma porta é publicada no host. O banco fica em rede Docker interna; app e Tunnel compartilham uma rede com saída à internet. O token é montado como secret somente no conector, com reinicialização automática. Configure Bypass cache para todo o hostname e regras sem desafios de navegador no Dashboard. API Key, HMAC sobre corpo bruto e respostas `no-store` são preservados. Nenhum recurso externo é criado automaticamente.
 
 ## Endpoints
 
@@ -50,6 +52,7 @@ Todas as rotas abaixo têm prefixo `/api/v1` e exigem `X-API-Key`.
 | GET    | `/chamados/:ticket/omada` | Snapshot Omada derivado do SimHub          |
 | POST   | `/chamados/:ticket/notas` | Nota com idempotência persistida           |
 | POST   | `/webhooks/acca`          | Recebimento assinado de chamado.finalizado |
+| GET    | `/health`                 | Processo ativo                             |
 | GET    | `/health/live`            | Processo ativo                             |
 | GET    | `/health/ready`           | PostgreSQL disponível                      |
 

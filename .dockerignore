@@ -6,3 +6,8 @@ coverage
 .git
 test
 README.md
+.cloudflared
+secrets
+callback*.json
+.test-postgres
+compose.validation.env

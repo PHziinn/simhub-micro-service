@@ -1285,9 +1285,124 @@
         ]
       }
     },
+    "/api/v1/health": {
+      "get": {
+        "operationId": "HealthController_live[0]",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ok"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parâmetros, JSON ou cabeçalhos inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ou assinatura ausente/inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo acima do limite: 64 KiB geral, 2 MiB webhook",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Quota por minuto excedida; respeite Retry-After",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Espera mínima em segundos",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Falha interna sanitizada; use requestId para suporte",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependência indisponível; respeite Retry-After",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Espera mínima em segundos",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "acca-key": []
+          }
+        ],
+        "tags": [
+          "Health"
+        ]
+      }
+    },
     "/api/v1/health/live": {
       "get": {
-        "operationId": "HealthController_live",
+        "operationId": "HealthController_live[1]",
         "parameters": [],
         "responses": {
           "200": {

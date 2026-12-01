@@ -53,7 +53,7 @@ Exemplo de escopo, usando INEPs fictícios:
 ```dotenv
 ACCA_N1_ALLOWED_INEPS=00123456,12345678
 ACCA_N1_ALLOWED_TICKETS=
-SWAGGER_ENABLED=true
+SWAGGER_ENABLED=false
 RATE_LIMIT_PER_MINUTE=120
 ```
 
@@ -63,15 +63,17 @@ O `.env` é exclusivo do operador. Entregue à ACCA somente a API Key, o segredo
 
 ## 2. Iniciar o serviço
 
+Antes de iniciar o Compose, configure `APP_ENV`, `PUBLIC_BASE_URL`, token e Published Application do Tunnel conforme [CLOUDFLARE_TUNNEL.md](CLOUDFLARE_TUNNEL.md). A origem interna é `http://app:3000`.
+
 ```powershell
 docker compose -f docker-compose.yml up --build -d
 docker compose -f docker-compose.yml ps
 docker compose -f docker-compose.yml logs -f app
 ```
 
-O Compose inicia PostgreSQL, aplica migrations em um job temporário e inicia o NestJS. Use `Ctrl+C` para sair da visualização dos logs; os contêineres continuam executando.
+O Compose inicia PostgreSQL, aplica migrations em um job temporário, inicia o NestJS e conecta o `cloudflared`. Use `Ctrl+C` para sair da visualização dos logs; os contêineres continuam executando.
 
-Com `PORT=3000`, os endereços locais são:
+O Compose não publica portas no host. Os endereços externos usam `PUBLIC_BASE_URL` e os caminhos `/api/v1`, `/docs` e `/openapi.json`. Os endereços abaixo atendem somente à execução Node local com `PORT=3000`:
 
 | Recurso     | Endereço                             |
 | ----------- | ------------------------------------ |
@@ -79,14 +81,13 @@ Com `PORT=3000`, os endereços locais são:
 | Swagger     | `http://localhost:3000/docs`         |
 | OpenAPI     | `http://localhost:3000/openapi.json` |
 
-Homologação e produção ainda não têm domínios definidos. Para acesso externo da ACCA, publique o serviço por proxy HTTPS conforme [DEPLOYMENT.md](DEPLOYMENT.md). O Compose publica as portas somente em loopback.
+Homologação e produção usam domínios configuráveis, ainda a provisionar. A publicação HTTPS usa Cloudflare Tunnel, sem portas públicas de entrada. Swagger vem desabilitado por padrão; quando habilitado, exige API Key.
 
-### Alternativa: NestJS local com PostgreSQL no Docker
+### Alternativa: NestJS e PostgreSQL locais
 
-Requer Node.js 22.13+ instalado. Neste modo, configure `DATABASE_URL` no `.env` com `localhost` no lugar de `postgres`.
+Requer Node.js 22.13+ e PostgreSQL local com banco criado. Configure `DATABASE_URL` no `.env` com `localhost` no lugar de `postgres`; o banco do Compose não publica sua porta no host.
 
 ```powershell
-docker compose -f docker-compose.yml up -d postgres
 npm ci
 npm run build
 npm run db:deploy
@@ -97,7 +98,7 @@ Escolha um dos modos de execução: duas aplicações não podem usar a mesma po
 
 ## 3. Preparar as requisições
 
-Em outro terminal PowerShell, configure a base e informe a API Key definida no `.env`:
+Em outro terminal PowerShell, configure a base e informe a API Key definida no `.env`. Com Docker, substitua `http://localhost:3000` pela origem HTTPS de `PUBLIC_BASE_URL`:
 
 ```powershell
 $baseUrl = 'http://localhost:3000/api/v1'
@@ -318,7 +319,7 @@ Pendências são recuperadas automaticamente. Escritas com resultado incerto pre
 
 ## 12. Consultar o Swagger
 
-Com `SWAGGER_ENABLED=true`, a interface fica em `http://localhost:3000/docs`.
+Swagger vem desabilitado. Com `SWAGGER_ENABLED=true`, a interface fica em `<PUBLIC_BASE_URL>/docs` no Compose, ou `http://localhost:3000/docs` na execução Node local.
 
 A página, os assets e o OpenAPI exigem `X-API-Key`. Abrir a URL em um navegador comum, sem esse cabeçalho, retorna 401. Para usar a UI, configure um cliente ou proxy local para injetar a chave em todas as requisições ao host; depois preencha **Authorize** para executar chamadas.
 

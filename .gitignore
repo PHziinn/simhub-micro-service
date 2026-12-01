@@ -7,3 +7,8 @@ coverage/
 src/generated/
 *.log
 .test-postgres/
+# Credenciais de Tunnel e arquivos usados em testes manuais com dados sensíveis.
+.cloudflared/
+secrets/
+callback*.json
+compose.validation.env

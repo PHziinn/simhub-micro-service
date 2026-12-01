@@ -113,7 +113,7 @@ Para começar, mantenha:
 
 ```dotenv
 PORT=3000
-SWAGGER_ENABLED=true
+SWAGGER_ENABLED=false
 RATE_LIMIT_PER_MINUTE=120
 HTTP_TIMEOUT_MS=10000
 SIMHUB_SESSION_TTL_MS=900000
@@ -128,7 +128,7 @@ Os valores de tempo estão em milissegundos. `RATE_LIMIT_PER_MINUTE` controla qu
 
 Mantenha `SIMHUB_CHAMADOS_FILTER_MAP={}` até confirmar os nomes e a semântica dos filtros nativos com o fornecedor. Os filtros da integração continuam disponíveis com aplicação local.
 
-Com Docker, `PORT` altera a porta publicada no computador; a aplicação dentro do contêiner continua usando 3000. O Compose define `NODE_ENV=production` para a aplicação. Para executar pelo Node.js local, mantenha `NODE_ENV=development` no `.env`.
+Com Docker, a aplicação usa 3000 sem publicar portas no computador. O Compose define `NODE_ENV=production` para a aplicação. Configure também `APP_ENV`, `PUBLIC_BASE_URL` e `CLOUDFLARE_TUNNEL_TOKEN`, seguindo [CLOUDFLARE_TUNNEL.md](CLOUDFLARE_TUNNEL.md). A origem remota deve ser `http://app:3000`. Para executar pelo Node.js local, mantenha `NODE_ENV=development` no `.env`.
 
 ## 7. Iniciar e aplicar o banco
 
@@ -145,23 +145,22 @@ docker compose -f docker-compose.yml logs --tail=100 app migrate
 
 As migrations são aplicadas automaticamente antes de iniciar a aplicação. A validação do Compose confere a configuração, mas não comprova acesso ao SimHub.
 
-### NestJS local e PostgreSQL no Docker
+### NestJS e PostgreSQL locais
 
-Requer Node.js 22.13+ e `DATABASE_URL` com hostname `localhost`:
+Requer Node.js 22.13+, PostgreSQL local com banco já criado e `DATABASE_URL` com hostname `localhost`. O Compose de publicação não disponibiliza PostgreSQL no host:
 
 ```powershell
-docker compose -f docker-compose.yml up -d postgres
 npm ci
 npm run build
 npm run db:deploy
 npm run start:dev
 ```
 
-Se estiver usando PostgreSQL já instalado, omita o primeiro comando. O banco precisa existir antes de aplicar as migrations.
+O banco precisa existir antes de aplicar as migrations.
 
 ## 8. Validar a configuração
 
-Abra outro terminal:
+Abra outro terminal. No Compose, substitua a base abaixo por `PUBLIC_BASE_URL` seguido de `/api/v1`; localhost atende somente à execução Node local:
 
 ```powershell
 $baseUrl = 'http://localhost:3000/api/v1'
@@ -175,7 +174,7 @@ Invoke-RestMethod -Uri "$baseUrl/chamados?page=1&limit=20" -Headers $headers |
 
 Readiness deve retornar `{ "status": "ok" }`. Isso valida acesso ao banco. A consulta de chamados exercita o SimHub quando há escopo autorizado; uma lista vazia pode ser resultado legítimo dos filtros e do escopo.
 
-`/docs` e seus assets também exigem `X-API-Key`. Para acesso pela UI no navegador, configure um cliente/proxy local que injete esse cabeçalho. Para começar sem essa configuração, use a coleção Postman entregue e as variáveis descritas no [guia de uso](GUIA_DE_USO.md#10-usar-pelo-postman).
+Swagger fica desabilitado por padrão. Se habilitado com `SWAGGER_ENABLED=true`, `/docs` e seus assets exigem `X-API-Key`. Para acesso pela UI no navegador, configure um cliente/proxy local que injete esse cabeçalho. Para começar sem essa configuração, use a coleção Postman entregue e as variáveis descritas no [guia de uso](GUIA_DE_USO.md#10-usar-pelo-postman).
 
 ## 9. Configurar o lado da ACCA
 
@@ -191,7 +190,7 @@ Quando a URL pública existir, entregue à equipe ACCA por canal seguro:
 
 Os domínios de homologação e produção ainda não estão definidos. A URL deve apontar para este microserviço. A ACCA hospedada externamente não consegue acessar o `localhost` do seu computador.
 
-O proxy HTTPS precisa preservar os cabeçalhos `X-API-Key`, `X-Acca-*` e os bytes originais do JSON. O contrato de assinatura está em [WEBHOOKS.md](WEBHOOKS.md).
+O Cloudflare Tunnel precisa preservar os cabeçalhos `X-API-Key`, `X-Acca-*` e os bytes originais do JSON. Configure Bypass cache e regras sem desafios conforme [CLOUDFLARE_TUNNEL.md](CLOUDFLARE_TUNNEL.md). O contrato de assinatura está em [WEBHOOKS.md](WEBHOOKS.md).
 
 Não envie `.env`, login, senha, tokens ou cookies internos do SimHub à ACCA.
 

@@ -6,8 +6,8 @@ services:
       POSTGRES_USER: simhub
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no ambiente ou .env}
       POSTGRES_DB: simhub
-    ports:
-      - "127.0.0.1:5432:5432"
+    restart: unless-stopped
+    networks: [database]
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -22,6 +22,9 @@ services:
     entrypoint:
       ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"]
     env_file: .env
+    environment:
+      CLOUDFLARE_TUNNEL_TOKEN: ""
+    networks: [database]
     depends_on:
       postgres:
         condition: service_healthy
@@ -31,10 +34,13 @@ services:
     env_file: .env
     environment:
       NODE_ENV: production
-      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
+      APP_ENV: ${APP_ENV:-homolog}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?Defina PUBLIC_BASE_URL com a origem HTTPS externa}
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
+      # O token é montado como secret somente no cloudflared.
+      CLOUDFLARE_TUNNEL_TOKEN: ""
       PORT: 3000
-    ports:
-      - "127.0.0.1:${PORT:-3000}:3000"
+    networks: [application, database]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -51,5 +57,33 @@ services:
       timeout: 10s
       retries: 3
     stop_grace_period: 15s
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    command:
+      [
+        "tunnel",
+        "--no-autoupdate",
+        "--loglevel",
+        "warn",
+        "run",
+        "--token-file",
+        "/run/secrets/cloudflare_tunnel_token",
+      ]
+    secrets: [cloudflare_tunnel_token]
+    networks: [application]
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+    stop_grace_period: 35s
+networks:
+  # Rede bridge com saída à internet para SimHub e Cloudflare (não internal).
+  application:
+    driver: bridge
+  database:
+    internal: true
+secrets:
+  cloudflare_tunnel_token:
+    environment: CLOUDFLARE_TUNNEL_TOKEN
 volumes:
   postgres-data:

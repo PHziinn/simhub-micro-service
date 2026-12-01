@@ -12,7 +12,7 @@ import { PrismaService } from "../database/prisma.service";
 @Controller("health")
 export class HealthController {
   constructor(private readonly prisma: PrismaService) {}
-  @Get("live") live() {
+  @Get(["", "live"]) live() {
     return { status: "ok" };
   }
   @Get("ready") async ready() {

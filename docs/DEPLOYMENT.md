@@ -4,7 +4,7 @@ Este documento é destinado à equipe operadora. A entrega externa à ACCA usa [
 
 ## Requisitos e configuração
 
-Node.js 22.13+ (imagem Docker Node 24), PostgreSQL 17+ e Docker Compose v2. Não há Redis, BullMQ ou frontend. Os serviços são aplicação, PostgreSQL e um job temporário de migrations.
+Node.js 22.13+ (imagem Docker Node 24), PostgreSQL 17+ e Docker Compose v2 atualizado. Não há Redis, BullMQ ou frontend. Os serviços são aplicação, PostgreSQL, migrations e `cloudflared`. Para configurar token, domínio e regras de borda antes de iniciar, siga [CLOUDFLARE_TUNNEL.md](CLOUDFLARE_TUNNEL.md).
 
 ```powershell
 Copy-Item .env.example .env
@@ -26,8 +26,11 @@ docker compose -f docker-compose.yml logs -f app
 | `SIMHUB_LOGIN`, `SIMHUB_PASSWORD` | Credenciais internas exclusivas; nunca entregar à ACCA                 |
 | `ACCA_N1_ALLOWED_INEPS`           | INEPs aprovados separados por vírgula; vazio bloqueia acesso aos dados |
 | `ACCA_N1_ALLOWED_TICKETS`         | Restrição adicional opcional aos tickets, dentro dos INEPs permitidos  |
-| `PORT`                            | 3000; no Compose aplicação usa 3000 e porta externa usa esta variável  |
-| `SWAGGER_ENABLED`                 | `.env.example`: true; habilita `/docs` protegido pela API Key          |
+| `PORT`                            | 3000; no Compose aplicação usa 3000 sem publicação no host             |
+| `APP_ENV`                         | `homolog` ou `production`, independente de `NODE_ENV`                  |
+| `PUBLIC_BASE_URL`                 | Origem HTTPS pública sem `/api/v1`; obrigatória no Compose             |
+| `CLOUDFLARE_TUNNEL_TOKEN`         | Token privado do Tunnel, montado como secret somente no conector       |
+| `SWAGGER_ENABLED`                 | `false`; se habilitado, `/docs` permanece protegido pela API Key       |
 | `RATE_LIMIT_PER_MINUTE`           | 120 por quota; inteiro de 1 a 10.000                                   |
 | `HTTP_TIMEOUT_MS`                 | 10.000; máximo 60.000                                                  |
 | `SIMHUB_SESSION_TTL_MS`           | 900.000; máximo 86.400.000                                             |
@@ -43,23 +46,23 @@ O cliente autentica na origem conforme evidência efetiva da resposta (Bearer ou
 
 ## Rede e publicação
 
-O Compose publica aplicação e PostgreSQL somente em loopback. A aplicação espera PostgreSQL saudável e migrations concluídas. O contêiner runtime executa com usuário `node` sem privilégios. O job de migration usa o estágio de build com Prisma CLI; o runtime usa dependências de produção.
+O Compose não publica portas no host. PostgreSQL fica na rede interna `database`; app e conector compartilham `application`, com saída à internet. A aplicação espera PostgreSQL saudável e migrations concluídas; o Tunnel espera app saudável. O contêiner runtime executa com usuário `node` sem privilégios. O job de migration usa o estágio de build com Prisma CLI; o runtime usa dependências de produção.
 
-1. Provisione os domínios de homologação e produção, ainda indefinidos, e certificados TLS.
-2. Configure proxy HTTPS apontando para `127.0.0.1:3000` (ou a porta externa escolhida). Preserve `X-API-Key`, `X-Acca-*` e os bytes do JSON. Não reserialize o webhook.
+1. Configure um Tunnel gerenciado remotamente, token, domínio e DNS/TLS por ambiente conforme [CLOUDFLARE_TUNNEL.md](CLOUDFLARE_TUNNEL.md).
+2. Configure Published Application com origem HTTP `app:3000`. Preserve `X-API-Key`, `X-Acca-*` e os bytes do JSON. Não reserialize o webhook.
 3. Aceite pelo menos 2 MiB no webhook, com timeout compatível com confirmação em até 10 s esperada pela ACCA. O processamento da nota ocorre depois do recebimento.
-4. Restrinja exposição de PostgreSQL e configure proteção de abuso na borda, inclusive contra chaves inválidas. Evite registrar headers, query, corpo ou segredos em logs do proxy.
+4. Configure Bypass cache para o hostname e proteção de abuso sem CAPTCHA/desafios interativos nas rotas ACCA. Não registre headers, query, corpo ou segredos. Não publique PostgreSQL.
 5. Comunique as URLs à ACCA e atualize a tabela de ambientes em `INTEGRATION.md`. Configure callback, API Key e segredo HMAC na origem.
 6. Homologue leitura por ticket/INEP, snapshot Omada, nota e reentrega assinada. Use escopo de testes aprovado.
 
 Health autenticado:
 
 ```bash
-curl -H "X-API-Key: $ACCA_API_KEY" http://127.0.0.1:3000/api/v1/health/live
-curl -H "X-API-Key: $ACCA_API_KEY" http://127.0.0.1:3000/api/v1/health/ready
+curl -H "X-API-Key: $ACCA_API_KEY" "$PUBLIC_BASE_URL/api/v1/health"
+curl -H "X-API-Key: $ACCA_API_KEY" "$PUBLIC_BASE_URL/api/v1/health/ready"
 ```
 
-Readiness testa somente PostgreSQL; não autentica nem consulta SimHub. Health não consome rate limit. Swagger pode ser desabilitado por ambiente; para cumprir a disponibilização em `/docs`, mantenha habilitado no ambiente entregue.
+Readiness testa somente PostgreSQL; não autentica nem consulta SimHub. Health exige API Key e não consome rate limit. Swagger fica desabilitado por padrão; habilite somente quando necessário, mantendo API Key.
 
 ## Atualização e recuperação
 
@@ -92,7 +95,7 @@ Os testes de integração usam PostgreSQL real e SimHub simulado. Nunca aponte p
 
 ## Critérios pendentes para liberação pública
 
-- Provisionar domínios, DNS, TLS e proxy de homologação/produção.
+- Criar Tunnels e configurar domínios, DNS/TLS, Bypass cache e WAF de homologação/produção.
 - Injetar credenciais do operador, escopo N1 aprovado e segredos por canal seguro.
 - Homologar chamadas reais e confirmar autenticação/paginação do SimHub; nomes dos filtros nativos continuam sem confirmação e não são presumidos.
 - Alinhar adoção pela ACCA do GET Omada e das consultas oferecidas; o POST Omada da API ACCA é outro contrato.
