@@ -7,11 +7,11 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no ambiente ou .env}
       POSTGRES_DB: simhub
     ports:
-      - '127.0.0.1:5432:5432'
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U simhub -d simhub']
+      test: ["CMD-SHELL", "pg_isready -U simhub -d simhub"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -19,7 +19,8 @@ services:
     build:
       context: .
       target: build
-    entrypoint: ['node', 'node_modules/prisma/build/index.js', 'migrate', 'deploy']
+    entrypoint:
+      ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"]
     env_file: .env
     depends_on:
       postgres:
@@ -30,15 +31,22 @@ services:
     env_file: .env
     environment:
       NODE_ENV: production
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
       PORT: 3000
     ports:
-      - '127.0.0.1:${PORT:-3000}:3000'
+      - "127.0.0.1:${PORT:-3000}:3000"
     depends_on:
       migrate:
         condition: service_completed_successfully
     restart: unless-stopped
     healthcheck:
-      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:3000/api/v1/health/ready',{headers:{'x-api-key':process.env.ACCA_API_KEY}}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/v1/health/ready',{headers:{'x-api-key':process.env.ACCA_API_KEY}}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
       interval: 30s
       timeout: 10s
       retries: 3

@@ -14,6 +14,7 @@ import { PrismaService } from "../src/database/prisma.service";
 import { SimHubClient } from "../src/simhub/simhub.client";
 import { QueryCache } from "../src/simhub/simhub-query.module";
 import { AccaWebhookWorker } from "../src/webhooks/webhook.worker";
+import { RateLimitGuard } from "../src/auth/rate-limit.guard";
 import { accaEvent } from "./acca.fixture";
 
 const key = "a".repeat(32);
@@ -70,6 +71,8 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
       .useValue({ request: upstream })
       .overrideProvider(AccaWebhookWorker)
       .useValue({})
+      .overrideProvider(RateLimitGuard)
+      .useValue({ canActivate: () => true })
       .compile();
     app = module.createNestApplication({ rawBody: true });
     configureApp(app);
@@ -223,6 +226,9 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
     "/api/docs",
     "/api/docs-json",
     "/api/docs-yaml",
+    "/docs",
+    "/docs/swagger-ui-init.js",
+    "/openapi.json",
   ])("requires API key for %s", async (path) => {
     await request(app.getHttpServer()).get(path).expect(401);
     await request(app.getHttpServer())
@@ -865,7 +871,7 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
 
   it("publishes the secured API contract in Swagger", async () => {
     const result = await request(app.getHttpServer())
-      .get("/api/docs-json")
+      .get("/openapi.json")
       .set("x-api-key", key)
       .expect(200);
     expect(result.body.paths["/api/v1/chamados"].get.security).toEqual([

@@ -84,7 +84,7 @@ describe("ACCA payload validation and evidence-only note", () => {
     expect(() => validateAccaEvent({ ...accaEvent, ...override })).toThrow();
   });
   it("requires nullable fields instead of silently dropping missing values", () => {
-    const { motivo, ...event } = accaEvent;
+    const { motivo: _motivo, ...event } = accaEvent;
     expect(() => validateAccaEvent(event)).toThrow();
   });
   it("accepts new fields and handles unknown statuses as inconclusivo", () => {

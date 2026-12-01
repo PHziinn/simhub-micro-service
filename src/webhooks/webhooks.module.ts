@@ -14,6 +14,7 @@ import {
 } from "@nestjs/common";
 import {
   ApiBody,
+  ApiOkResponse,
   ApiHeader,
   ApiOperation,
   ApiSecurity,
@@ -111,6 +112,16 @@ export class WebhooksController {
   constructor(private readonly service: WebhooksService) {}
   @Post()
   @HttpCode(200)
+  @ApiOkResponse({
+    schema: {
+      type: "object",
+      required: ["receiptId", "duplicate"],
+      properties: {
+        receiptId: { type: "string", format: "uuid" },
+        duplicate: { type: "boolean" },
+      },
+    },
+  })
   @ApiOperation({
     summary:
       "Receber chamado.finalizado da ACCA e confirmar persistência durável",

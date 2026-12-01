@@ -1,0 +1,1939 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/api/v1/chamados": {
+      "get": {
+        "description": "Filtros exatos combinados por AND. Totais e paginação referem-se somente ao escopo autorizado. status corresponde a status_geral.",
+        "operationId": "ChamadosController_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "inep",
+            "required": false,
+            "in": "query",
+            "description": "INEP exato da escola autorizada",
+            "schema": {
+              "pattern": "^\\d{8}$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "analista_id",
+            "required": false,
+            "in": "query",
+            "description": "Identificador exato do analista",
+            "schema": {
+              "pattern": "^[1-9]\\d*$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "ticket",
+            "required": false,
+            "in": "query",
+            "description": "Ticket exato (não é o id interno)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "Valor exato de status_geral",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChamadosPageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parâmetros, JSON ou cabeçalhos inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ausente ou inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo acima do limite: 64 KiB geral, 2 MiB webhook",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Quota por minuto excedida; respeite Retry-After",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Espera mínima em segundos",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Falha interna sanitizada; use requestId para suporte",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependência indisponível; respeite Retry-After",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Espera mínima em segundos",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "acca-key": []
+          }
+        ],
+        "summary": "Consultar chamados autorizados N1/ACCA",
+        "tags": [
+          "Chamados"
+        ]
+      }
+    },
+    "/api/v1/chamados/{ticket}": {
+      "get": {
+        "operationId": "ChamadosController_byTicket",
+        "parameters": [
+          {
+            "name": "ticket",
+            "required": true,
+            "in": "path",
+            "description": "Ticket exato do chamado",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChamadoDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parâmetros, JSON ou cabeçalhos inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ausente ou inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Chamado não encontrado no escopo autorizado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo acima do limite: 64 KiB geral, 2 MiB webhook",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Quota por minuto excedida; respeite Retry-After",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Espera mínima em segundos",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Falha interna sanitizada; use requestId para suporte",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependência indisponível; respeite Retry-After",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Espera mínima em segundos",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "acca-key": []
+          }
+        ],
+        "summary": "Consultar chamado autorizado pelo ticket",
+        "tags": [
+          "Chamados"
+        ]
+      }
+    },
+    "/api/v1/chamados/{ticket}/omada": {
+      "get": {
+        "description": "Snapshot do SimHub, sem acesso à controladora. ONLINE não confirma internet. Dados vencidos ou sem sincronizado_em confiável produzem UNKNOWN e stale=true. Não equivale ao POST Omada da ACCA.",
+        "operationId": "ChamadosController_omadaStatus",
+        "parameters": [
+          {
+            "name": "ticket",
+            "required": true,
+            "in": "path",
+            "description": "Ticket exato do chamado",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OmadaStatusDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parâmetros, JSON ou cabeçalhos inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ausente ou inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Chamado não encontrado no escopo autorizado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo acima do limite: 64 KiB geral, 2 MiB webhook",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Quota por minuto excedida; respeite Retry-After",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Espera mínima em segundos",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Falha interna sanitizada; use requestId para suporte",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Falha de comunicação ou resposta inválida do SimHub; não significa OFFLINE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Consulta ou autenticação SimHub indisponível",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Espera mínima em segundos",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "acca-key": []
+          }
+        ],
+        "summary": "Consultar estado dos equipamentos Omada pelo ticket autorizado",
+        "tags": [
+          "Chamados"
+        ]
+      }
+    },
+    "/api/v1/contatos": {
+      "get": {
+        "operationId": "ContatosController_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContatosPageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parâmetros, JSON ou cabeçalhos inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ausente ou inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo acima do limite: 64 KiB geral, 2 MiB webhook",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Quota por minuto excedida; respeite Retry-After",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Espera mínima em segundos",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Falha interna sanitizada; use requestId para suporte",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependência indisponível; respeite Retry-After",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Espera mínima em segundos",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "acca-key": []
+          }
+        ],
+        "summary": "Consultar responsáveis de escolas com chamados autorizados N1/ACCA",
+        "tags": [
+          "Contatos"
+        ]
+      }
+    },
+    "/api/v1/contatos/{inep}": {
+      "get": {
+        "description": "Relaciona escola_inep dos chamados autorizados com inep da agenda. Preserva a ordem original de pessoas.",
+        "operationId": "ContatosController_byInep",
+        "parameters": [
+          {
+            "name": "inep",
+            "required": true,
+            "in": "path",
+            "description": "INEP da escola vinculada a chamado autorizado",
+            "schema": {
+              "pattern": "^\\d{8}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContatoDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parâmetros, JSON ou cabeçalhos inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ausente ou inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Escola sem contatos ou fora do escopo autorizado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo acima do limite: 64 KiB geral, 2 MiB webhook",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Quota por minuto excedida; respeite Retry-After",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Espera mínima em segundos",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Falha interna sanitizada; use requestId para suporte",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependência indisponível; respeite Retry-After",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Espera mínima em segundos",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "acca-key": []
+          }
+        ],
+        "summary": "Consultar responsáveis por INEP",
+        "tags": [
+          "Contatos"
+        ]
+      }
+    },
+    "/api/v1/chamados/{ticket}/notas": {
+      "post": {
+        "operationId": "NotasController_add",
+        "parameters": [
+          {
+            "name": "ticket",
+            "required": true,
+            "in": "path",
+            "description": "Ticket exato do chamado",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddNoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteReceiptDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ticket, nota ou chave inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ausente ou inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Chamado fora do escopo autorizado ou inexistente",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Chave divergente ou operação pendente/incerta; requer reconciliação",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo acima do limite: 64 KiB geral, 2 MiB webhook",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Quota por minuto excedida; respeite Retry-After",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Espera mínima em segundos",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Falha interna sanitizada; use requestId para suporte",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Falha na comunicação com SimHub ou ID interno inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Consulta ou autenticação SimHub indisponível",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Espera mínima em segundos",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "acca-key": []
+          }
+        ],
+        "summary": "Adicionar nota ao chamado com idempotência persistida",
+        "tags": [
+          "Notas"
+        ]
+      }
+    },
+    "/api/v1/webhooks/acca": {
+      "post": {
+        "operationId": "WebhooksController_receive",
+        "parameters": [
+          {
+            "name": "X-Acca-Attempt",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Acca-Delivery",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Acca-Event",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Acca-Signature",
+            "in": "header",
+            "description": "v1=<hex HMAC-SHA256(timestamp + ponto + corpo original)>; múltiplos v1 separados por vírgula",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Acca-Timestamp",
+            "in": "header",
+            "description": "Unix em segundos; tolerância de 300 segundos",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "title": "Retorno final do chamado (chamado.finalizado), versão 2",
+                "description": "Corpo do POST enviado ao webhook da origem quando o chamado termina. Autenticado pela chave da origem (cabeçalho configurado, por padrão Authorization: Bearer <chave>) e assinado por HMAC (X-Acca-Signature). O mesmo corpo sai em GET /api/v1/chamados/{ticket}/resultado. Campos novos podem surgir; ignore os que não conhece e trate um status desconhecido como inconclusivo.",
+                "type": "object",
+                "required": [
+                  "evento",
+                  "evento_id",
+                  "ticket",
+                  "status",
+                  "motivo",
+                  "horario_sugerido",
+                  "resumo",
+                  "conclusao",
+                  "duracao_util_segundos",
+                  "duracao_total_segundos",
+                  "data_abertura",
+                  "data_conclusao",
+                  "chatlog",
+                  "contatos_indicados",
+                  "midias"
+                ],
+                "additionalProperties": true,
+                "properties": {
+                  "evento": {
+                    "description": "Tipo do evento. Hoje só existe este; outros podem entrar no futuro sem mudar o formato.",
+                    "enum": [
+                      "chamado.finalizado"
+                    ],
+                    "type": "string"
+                  },
+                  "evento_id": {
+                    "type": "string",
+                    "description": "Identifica esta finalização. É o mesmo em todas as tentativas automáticas de entrega (use para descartar repetições); um reenvio manual pelo painel gera um id novo. Também vai no cabeçalho X-Acca-Delivery."
+                  },
+                  "ticket": {
+                    "type": "string",
+                    "description": "O ticket enviado na abertura do chamado."
+                  },
+                  "status": {
+                    "type": "string",
+                    "description": "Status oficial; valores novos são aceitos como inconclusivo"
+                  },
+                  "desfecho_n1": {
+                    "enum": [
+                      "D1",
+                      "D2",
+                      "D3",
+                      "D4",
+                      "OK",
+                      null
+                    ],
+                    "description": "Código do desfecho no processo de análise N1, quando o roteiro o define; nulo quando não se aplica (ex.: indisponivel, sem_contato, inconclusivo). D1: equipamentos desligados, resolvido ao ligar o nobreak (status normalizado). D2: LOS no link (link_off). D3: Conectado sem internet (link_sem_internet). D4: redes do projeto não aparecem (falha_controladora). OK: voltou ao normal depois do reinício (normalizado). Escola sem energia sai como status sem_energia, com desfecho_n1 nulo.",
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "motivo": {
+                    "type": "string",
+                    "description": "Texto curto explicando um inconclusivo ou indisponivel (ex.: \"O contato não pode atender agora e não indicou outro contato.\"). Nulo nos outros status.",
+                    "nullable": true
+                  },
+                  "horario_sugerido": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "Só no status indisponivel: o horário que o contato disse que poderia, quando disse e ele não cabe no prazo. Nulo se ele não deu horário. O ACCA não procura de novo; use para combinar por outro meio.",
+                    "nullable": true
+                  },
+                  "resumo": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Resumo do atendimento em linguagem natural. Sempre preenchido, em todos os status; quando ninguém respondeu, é um texto fixo do que foi tentado (ex.: \"Tentamos 6 contatos em 3 números entre 08:10 e 10:10, sem resposta.\")."
+                  },
+                  "conclusao": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "O provável motivo da queda e por que o chamado chegou a este status, em 1 a 3 frases em texto simples, citando só evidências que existem no chamado (respostas, foto, reinício, dados da Omada). Ex.: \"Classificado como link_off: a escola tem energia, a luz do aparelho do provedor está vermelha e a conexão não voltou após reiniciar.\" Sempre preenchido."
+                  },
+                  "duracao_util_segundos": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Tempo de atendimento contado só dentro do horário útil (o relógio pausa à noite, aos domingos e nos feriados)."
+                  },
+                  "duracao_total_segundos": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Tempo corrido entre a abertura e a conclusão."
+                  },
+                  "data_abertura": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "data_conclusao": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "chatlog": {
+                    "type": "array",
+                    "description": "Conversa em ordem cronológica. Áudio aparece como o texto transcrito.",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "remetente",
+                        "mensagem",
+                        "date"
+                      ],
+                      "additionalProperties": true,
+                      "properties": {
+                        "remetente": {
+                          "type": "string",
+                          "description": "\"agente\" para o que o ACCA enviou; para o que o contato enviou, o nome do contato informado na abertura."
+                        },
+                        "mensagem": {
+                          "type": "string"
+                        },
+                        "date": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "midia_id": {
+                          "type": "string",
+                          "description": "Presente quando a mensagem tem foto ou vídeo; o id está em midias[].id."
+                        },
+                        "apagada_pelo_remetente_em": {
+                          "type": "string",
+                          "format": "date-time",
+                          "description": "Presente quando a pessoa apagou a mensagem no WhatsApp. O conteúdo é guardado no momento do recebimento: apagar no WhatsApp não remove do retorno, só registra quando foi apagada."
+                        },
+                        "indicado_por": {
+                          "type": "string",
+                          "description": "Presente nas mensagens trocadas com um contato indicado durante a conversa: o nome de quem indicou."
+                        },
+                        "transcricao": {
+                          "description": "Presente quando a mensagem era um áudio e o texto é a transcrição.",
+                          "enum": [
+                            true
+                          ],
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  },
+                  "contatos_indicados": {
+                    "type": "array",
+                    "description": "Contatos que uma pessoa indicou durante o atendimento (vazio se nenhum). Eles entraram no rodízio e receberam a abertura citando quem indicou.",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "nome",
+                        "telefone",
+                        "indicado_por",
+                        "indicado_em",
+                        "respondeu"
+                      ],
+                      "additionalProperties": true,
+                      "properties": {
+                        "nome": {
+                          "type": "string"
+                        },
+                        "telefone": {
+                          "type": "string",
+                          "pattern": "^\\+[1-9][0-9]{7,14}$",
+                          "description": "Telefone do contato indicado, em E.164 (o mesmo formato da entrada), para atualizar o cadastro."
+                        },
+                        "indicado_por": {
+                          "type": "object",
+                          "description": "Quem indicou o contato.",
+                          "required": [
+                            "nome",
+                            "telefone"
+                          ],
+                          "additionalProperties": true,
+                          "properties": {
+                            "nome": {
+                              "type": "string"
+                            },
+                            "telefone": {
+                              "type": "string",
+                              "pattern": "^\\+[1-9][0-9]{7,14}$"
+                            }
+                          }
+                        },
+                        "indicado_em": {
+                          "type": "string",
+                          "format": "date-time",
+                          "description": "Quando a indicação foi feita.",
+                          "nullable": true
+                        },
+                        "respondeu": {
+                          "type": "boolean",
+                          "description": "Se o contato indicado respondeu ao ACCA."
+                        }
+                      }
+                    }
+                  },
+                  "midias": {
+                    "type": "array",
+                    "description": "Fotos e vídeos aceitos como evidência.",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "tipo",
+                        "mime",
+                        "tamanho_bytes",
+                        "sha256",
+                        "remetente",
+                        "data",
+                        "descricao",
+                        "url",
+                        "url_expira_em",
+                        "download_api"
+                      ],
+                      "additionalProperties": true,
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "tipo": {
+                          "enum": [
+                            "foto",
+                            "video"
+                          ],
+                          "type": "string"
+                        },
+                        "mime": {
+                          "type": "string"
+                        },
+                        "tamanho_bytes": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "sha256": {
+                          "type": "string",
+                          "description": "Hash do arquivo, para conferir o download.",
+                          "nullable": true
+                        },
+                        "remetente": {
+                          "type": "string"
+                        },
+                        "data": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "descricao": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "url": {
+                          "type": "string",
+                          "format": "uri",
+                          "description": "Link de download assinado, válido por um prazo configurável (padrão 72 horas; nunca além do fim da retenção). Não precisa de token: trate-o como segredo."
+                        },
+                        "url_expira_em": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "download_api": {
+                          "type": "string",
+                          "description": "Caminho para baixar a mesma mídia com a chave da API (Authorization: Bearer), enquanto houver retenção (configurável, padrão 90 dias)."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "receiptId",
+                    "duplicate"
+                  ],
+                  "properties": {
+                    "receiptId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "duplicate": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parâmetros, JSON ou cabeçalhos inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ou assinatura ausente/inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo acima do limite: 64 KiB geral, 2 MiB webhook",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Quota por minuto excedida; respeite Retry-After",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Espera mínima em segundos",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Falha interna sanitizada; use requestId para suporte",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependência indisponível; respeite Retry-After",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Espera mínima em segundos",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "acca-key": []
+          }
+        ],
+        "summary": "Receber chamado.finalizado da ACCA e confirmar persistência durável",
+        "tags": [
+          "Webhooks"
+        ]
+      }
+    },
+    "/api/v1/health/live": {
+      "get": {
+        "operationId": "HealthController_live",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ok"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parâmetros, JSON ou cabeçalhos inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ou assinatura ausente/inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo acima do limite: 64 KiB geral, 2 MiB webhook",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Quota por minuto excedida; respeite Retry-After",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Espera mínima em segundos",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Falha interna sanitizada; use requestId para suporte",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependência indisponível; respeite Retry-After",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Espera mínima em segundos",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "acca-key": []
+          }
+        ],
+        "tags": [
+          "Health"
+        ]
+      }
+    },
+    "/api/v1/health/ready": {
+      "get": {
+        "operationId": "HealthController_ready",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ok"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parâmetros, JSON ou cabeçalhos inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ou assinatura ausente/inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo acima do limite: 64 KiB geral, 2 MiB webhook",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Quota por minuto excedida; respeite Retry-After",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Espera mínima em segundos",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Falha interna sanitizada; use requestId para suporte",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependência indisponível; respeite Retry-After",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationError"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Espera mínima em segundos",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "acca-key": []
+          }
+        ],
+        "tags": [
+          "Health"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "SimHub — Integração ACCA",
+    "description": "Camada autenticada de integração. URLs públicas de homologação e produção pendentes de definição. Rate limit: 120 requisições/minuto por quota (API e webhook separados), configurável. Sem encerramento automático de chamados.",
+    "version": "1.0.0",
+    "contact": {}
+  },
+  "tags": [],
+  "servers": [
+    {
+      "url": "/",
+      "description": "Mesmo host; domínios de homologação e produção ainda não definidos"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "acca-key": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key"
+      }
+    },
+    "schemas": {
+      "Object": {
+        "type": "object",
+        "properties": {}
+      },
+      "ChamadoDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "ticket": {
+            "type": "string"
+          },
+          "escola_inep": {
+            "type": "string"
+          },
+          "escola_nome": {
+            "type": "string"
+          },
+          "cidade": {
+            "type": "string"
+          },
+          "uf": {
+            "type": "string"
+          },
+          "regional": {
+            "type": "string"
+          },
+          "provedor": {
+            "type": "string"
+          },
+          "status_eace": {
+            "type": "string"
+          },
+          "status_omada": {
+            "type": "string"
+          },
+          "prioridade": {
+            "type": "string"
+          },
+          "analista_id": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "nullable": true
+          },
+          "falha": {
+            "type": "string",
+            "nullable": true
+          },
+          "analise_inicial": {
+            "type": "string",
+            "nullable": true
+          },
+          "devolutiva_tecnica": {
+            "type": "string",
+            "nullable": true
+          },
+          "ultima_nota_texto": {
+            "type": "string",
+            "nullable": true
+          },
+          "status_geral": {
+            "type": "string"
+          },
+          "tem_whatsapp": {
+            "type": "boolean"
+          },
+          "omada_resumo": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "gwOnline": {
+                "type": "number"
+              },
+              "gwTotal": {
+                "type": "number"
+              },
+              "apOnline": {
+                "type": "number"
+              },
+              "apTotal": {
+                "type": "number"
+              },
+              "swOnline": {
+                "type": "number"
+              },
+              "swTotal": {
+                "type": "number"
+              }
+            }
+          },
+          "sincronizado_em": {
+            "type": "string",
+            "nullable": true
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        }
+      },
+      "ChamadosPageDto": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChamadoDto"
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "page": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "totalPages": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "data",
+          "total",
+          "page",
+          "limit",
+          "totalPages"
+        ]
+      },
+      "OmadaStatusDto": {
+        "type": "object",
+        "properties": {
+          "ticket": {
+            "type": "string",
+            "example": "20260091481"
+          },
+          "inep": {
+            "type": "string",
+            "example": "22040455"
+          },
+          "status_omada": {
+            "type": "string",
+            "nullable": true,
+            "example": "Nao_Normalizado"
+          },
+          "status_geral": {
+            "type": "string",
+            "nullable": true,
+            "example": "Conectada"
+          },
+          "equipment_status": {
+            "type": "string",
+            "enum": [
+              "ONLINE",
+              "OFFLINE",
+              "PARTIAL",
+              "UNKNOWN"
+            ],
+            "description": "Disponibilidade dos equipamentos cadastrados; não comprova acesso à internet."
+          },
+          "omada_resumo": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "gwOnline": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "gwTotal": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "apOnline": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "apTotal": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "swOnline": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "swTotal": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "stale": {
+            "type": "boolean",
+            "description": "Sincronização ausente, inválida, futura ou mais antiga que OMADA_STATUS_MAX_AGE_MS."
+          },
+          "source_updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "sincronizado_em; fallback para updated_at apenas como metadado, sem comprovar frescor."
+          },
+          "consulted_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Horário desta resposta, não o horário de coleta dos equipamentos."
+          }
+        },
+        "required": [
+          "ticket",
+          "inep",
+          "status_omada",
+          "status_geral",
+          "equipment_status",
+          "omada_resumo",
+          "stale",
+          "source_updated_at",
+          "consulted_at"
+        ]
+      },
+      "PessoaDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "titulo": {
+            "type": "string",
+            "nullable": true
+          },
+          "nome": {
+            "type": "string"
+          },
+          "whatsapp": {
+            "type": "string",
+            "nullable": true,
+            "example": "+5511999999999",
+            "description": "E.164; null quando ausente, ambíguo ou inválido"
+          },
+          "observacao": {
+            "type": "string",
+            "nullable": true
+          },
+          "ordem": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "whatsapp"
+        ]
+      },
+      "ContatoDto": {
+        "type": "object",
+        "properties": {
+          "inep": {
+            "type": "string"
+          },
+          "escola": {
+            "type": "string"
+          },
+          "municipio": {
+            "type": "string"
+          },
+          "uf": {
+            "type": "string"
+          },
+          "provedor": {
+            "type": "string"
+          },
+          "pessoas": {
+            "description": "Ordem original dos responsáveis no SimHub, sem reordenação",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PessoaDto"
+            }
+          }
+        },
+        "required": [
+          "inep",
+          "pessoas"
+        ]
+      },
+      "ContatosPageDto": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContatoDto"
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "page": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "totalPages": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "data",
+          "total",
+          "page",
+          "limit",
+          "totalPages"
+        ]
+      },
+      "AddNoteDto": {
+        "type": "object",
+        "properties": {
+          "nota": {
+            "type": "string",
+            "maxLength": 10000,
+            "example": "Tentativa de contato sem retorno."
+          },
+          "idempotency_key": {
+            "type": "string",
+            "description": "Chave única da operação, gerenciada pelo microserviço",
+            "example": "identificador-unico",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "nota",
+          "idempotency_key"
+        ]
+      },
+      "NoteReceiptDto": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SUCCEEDED"
+            ]
+          },
+          "duplicate": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "operationId",
+          "status",
+          "duplicate"
+        ]
+      },
+      "IntegrationError": {
+        "type": "object",
+        "required": [
+          "statusCode",
+          "message",
+          "requestId"
+        ],
+        "properties": {
+          "statusCode": {
+            "type": "integer",
+            "example": 401
+          },
+          "message": {
+            "type": "string",
+            "example": "Requisição rejeitada"
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      }
+    }
+  }
+}

@@ -9,7 +9,7 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
     rawBody: true,
     abortOnError: false,
-    logger: new SafeLogger(),
+    logger: new SafeLogger({ json: true }),
   });
   configureApp(app);
   await app.listen(

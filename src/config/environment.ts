@@ -48,6 +48,7 @@ export function validateEnvironment(env: Record<string, unknown>) {
   }
   for (const [key, fallback, max] of [
     ["PORT", 3000, 65535],
+    ["RATE_LIMIT_PER_MINUTE", 120, 10000],
     ["HTTP_TIMEOUT_MS", 10000, 60000],
     ["SIMHUB_SESSION_TTL_MS", 900000, 86400000],
     ["SIMHUB_QUERY_CACHE_TTL_MS", 30000, 300000],

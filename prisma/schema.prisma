@@ -8,6 +8,12 @@ datasource db {
   provider = "postgresql"
 }
 
+model RateLimitBucket {
+  id          String   @id @db.VarChar(32)
+  windowStart DateTime @db.Timestamptz(3)
+  count       Int
+}
+
 // Receipt only: no claim that the event has been applied to SimHub.
 model IntegrationEvent {
   id          String   @id @default(uuid()) @db.Uuid

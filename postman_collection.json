@@ -1,0 +1,197 @@
+{
+  "info": {
+    "name": "SimHub — ACCA",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "URLs de homologação e produção a definir. Não exporte valores privados do ambiente."
+  },
+  "auth": {
+    "type": "apikey",
+    "apikey": [
+      {
+        "key": "key",
+        "value": "X-API-Key",
+        "type": "string"
+      },
+      {
+        "key": "value",
+        "value": "{{apiKey}}",
+        "type": "string"
+      },
+      {
+        "key": "in",
+        "value": "header",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000/api/v1"
+    },
+    {
+      "key": "apiKey",
+      "value": ""
+    },
+    {
+      "key": "ticket",
+      "value": "20260091481"
+    },
+    {
+      "key": "inep",
+      "value": "00123456"
+    },
+    {
+      "key": "idempotencyKey",
+      "value": "acca-exemplo-001"
+    }
+  ],
+  "item": [
+    {
+      "name": "Consultar chamados autorizados N1/ACCA",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/chamados?page=1&limit=20",
+        "description": "baseUrl inclui /api/v1. Dados ilustrativos. Configure segredos somente no ambiente privado do Postman."
+      }
+    },
+    {
+      "name": "Consultar chamado autorizado pelo ticket",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/chamados/{{ticket}}",
+        "description": "baseUrl inclui /api/v1. Dados ilustrativos. Configure segredos somente no ambiente privado do Postman."
+      }
+    },
+    {
+      "name": "Consultar estado dos equipamentos Omada pelo ticket autorizado",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/chamados/{{ticket}}/omada",
+        "description": "baseUrl inclui /api/v1. Dados ilustrativos. Configure segredos somente no ambiente privado do Postman."
+      }
+    },
+    {
+      "name": "Consultar responsáveis de escolas com chamados autorizados N1/ACCA",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/contatos?page=1&limit=20",
+        "description": "baseUrl inclui /api/v1. Dados ilustrativos. Configure segredos somente no ambiente privado do Postman."
+      }
+    },
+    {
+      "name": "Consultar responsáveis por INEP",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/contatos/{{inep}}",
+        "description": "baseUrl inclui /api/v1. Dados ilustrativos. Configure segredos somente no ambiente privado do Postman."
+      }
+    },
+    {
+      "name": "Adicionar nota ao chamado com idempotência persistida",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/chamados/{{ticket}}/notas",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"nota\": \"Contato realizado com o responsável.\",\n  \"idempotency_key\": \"{{idempotencyKey}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "description": "baseUrl inclui /api/v1. Dados ilustrativos. Configure segredos somente no ambiente privado do Postman."
+      }
+    },
+    {
+      "name": "Receber chamado.finalizado da ACCA e confirmar persistência durável",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-Acca-Event",
+            "value": "chamado.finalizado"
+          },
+          {
+            "key": "X-Acca-Delivery",
+            "value": "01KB5W3Q8M0N7ZC4XJ2R9T6HPD"
+          },
+          {
+            "key": "X-Acca-Attempt",
+            "value": "1"
+          },
+          {
+            "key": "X-Acca-Timestamp",
+            "value": "{{timestamp}}"
+          },
+          {
+            "key": "X-Acca-Signature",
+            "value": "{{signature}}"
+          }
+        ],
+        "url": "{{baseUrl}}/webhooks/acca",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"evento\": \"chamado.finalizado\",\n  \"evento_id\": \"01KB5W3Q8M0N7ZC4XJ2R9T6HPD\",\n  \"ticket\": \"20260091481\",\n  \"status\": \"link_sem_internet\",\n  \"desfecho_n1\": \"D3\",\n  \"motivo\": null,\n  \"horario_sugerido\": null,\n  \"resumo\": \"Contato informou que continua sem internet.\",\n  \"conclusao\": \"O contato informou que o reinício não resolveu.\",\n  \"duracao_util_segundos\": 60,\n  \"duracao_total_segundos\": 60,\n  \"data_abertura\": \"2026-11-30T12:00:00Z\",\n  \"data_conclusao\": \"2026-11-30T12:01:00Z\",\n  \"chatlog\": [],\n  \"contatos_indicados\": [],\n  \"midias\": []\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "description": "baseUrl inclui /api/v1. Dados ilustrativos. Configure segredos somente no ambiente privado do Postman."
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const secret = pm.environment.get(\"webhookSecret\");",
+              "if (!secret) throw new Error(\"Configure webhookSecret no ambiente privado\");",
+              "const timestamp = String(Math.floor(Date.now() / 1000));",
+              "const raw = pm.variables.replaceIn(pm.request.body.raw);",
+              "const CryptoJS = require(\"crypto-js\");",
+              "pm.variables.set(\"timestamp\", timestamp);",
+              "pm.variables.set(\"signature\", \"v1=\" + CryptoJS.HmacSHA256(timestamp + \".\" + raw, secret).toString(CryptoJS.enc.Hex));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "GET /api/v1/health/live",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/health/live",
+        "description": "baseUrl inclui /api/v1. Dados ilustrativos. Configure segredos somente no ambiente privado do Postman."
+      }
+    },
+    {
+      "name": "GET /api/v1/health/ready",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/health/ready",
+        "description": "baseUrl inclui /api/v1. Dados ilustrativos. Configure segredos somente no ambiente privado do Postman."
+      }
+    }
+  ]
+}

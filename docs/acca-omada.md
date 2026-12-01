@@ -133,4 +133,4 @@ $result = Invoke-RestMethod -Method Get -Headers $headers -Uri "$env:MICROSERVIC
 $result | ConvertTo-Json -Depth 4
 ```
 
-Em homologação, `SWAGGER_ENABLED=true` disponibiliza o schema em `/api/docs-json` e a UI em `/api/docs`, ambos protegidos pela mesma API Key. A cobertura automatizada usa SimHub simulado; a validação ponta a ponta com credenciais reais e a adoção do GET pela ACCA permanecem etapas de homologação.
+Em homologação, `SWAGGER_ENABLED=true` disponibiliza o schema em `/openapi.json` e a UI em `/docs`, ambos protegidos pela mesma API Key. A cobertura automatizada usa SimHub simulado; a validação ponta a ponta com credenciais reais e a adoção do GET pela ACCA permanecem etapas de homologação.

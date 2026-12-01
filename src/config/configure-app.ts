@@ -1,6 +1,7 @@
-import { INestApplication, ValidationPipe } from "@nestjs/common";
+import { INestApplication, Logger, ValidationPipe } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
+import { SwaggerModule } from "@nestjs/swagger";
+import { createApiDocument } from "./openapi";
 import { randomUUID } from "node:crypto";
 import { HttpExceptionFilter } from "../common/http-exception.filter";
 import { secretEquals } from "../auth/api-key.guard";
@@ -9,6 +10,20 @@ import { NextFunction, Request, Response } from "express";
 export function configureApp(app: INestApplication) {
   app.setGlobalPrefix("api/v1");
   app.enableShutdownHooks();
+  const logger = new Logger("HTTP");
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const started = performance.now();
+    res.on("finish", () =>
+      logger.log({
+        event: "http_request",
+        method: req.method,
+        status: res.statusCode,
+        requestId: res.getHeader("x-request-id"),
+        durationMs: Math.round(performance.now() - started),
+      }),
+    );
+    next();
+  });
   app.use(
     (
       _req: unknown,
@@ -47,7 +62,11 @@ export function configureApp(app: INestApplication) {
   if (app.get(ConfigService).get<boolean>("SWAGGER_ENABLED")) {
     // Swagger uses Express middleware, so Nest's global guard does not run here.
     app.use((req: Request, res: Response, next: NextFunction) => {
-      if (!/^\/api\/docs(?:[/?-]|$)/.test(req.path)) return next();
+      if (
+        !/^\/(?:api\/)?docs(?:[/?-]|$)/.test(req.path) &&
+        req.path !== "/openapi.json"
+      )
+        return next();
       const key = req.headers["x-api-key"];
       if (
         typeof key !== "string" ||
@@ -65,22 +84,12 @@ export function configureApp(app: INestApplication) {
       }
       next();
     });
-    const options = new DocumentBuilder()
-      .setTitle("simhub-micro-service")
-      .setVersion("1.0.0")
-      .setDescription(
-        "Integração SimHub/ACCA — EACE Aprender Conectado. Consulta de chamados e contatos, inclusão de notas e recebimento persistido de eventos ACCA.",
-      )
-      .addApiKey(
-        { type: "apiKey", in: "header", name: "x-api-key" },
-        "acca-key",
-      )
-      .build();
-    SwaggerModule.setup(
-      "api/docs",
-      app,
-      SwaggerModule.createDocument(app, options),
-      { swaggerOptions: { persistAuthorization: false } },
-    );
+    const document = createApiDocument(app);
+    for (const path of ["docs", "api/docs"]) {
+      SwaggerModule.setup(path, app, document, {
+        ...(path === "docs" ? { jsonDocumentUrl: "openapi.json" } : {}),
+        swaggerOptions: { persistAuthorization: false },
+      });
+    }
   }
 }
