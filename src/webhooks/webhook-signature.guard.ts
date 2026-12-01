@@ -19,11 +19,11 @@ export class WebhookSignatureGuard implements CanActivate {
     const signature = req.headers["x-acca-signature"];
     if (
       typeof timestamp !== "string" ||
-      !/^\d{10}$/.test(timestamp) ||
+      !/^\d+$/.test(timestamp) ||
+      !Number.isSafeInteger(Number(timestamp)) ||
       typeof signature !== "string" ||
-      !/^sha256=[a-f0-9]{64}$/.test(signature) ||
       !req.rawBody ||
-      Math.abs(Date.now() / 1000 - Number(timestamp)) > 300
+      Math.abs(Math.floor(Date.now() / 1000) - Number(timestamp)) > 300
     ) {
       throw new UnauthorizedException("Assinatura inválida");
     }
@@ -34,8 +34,19 @@ export class WebhookSignatureGuard implements CanActivate {
       .update(timestamp + ".")
       .update(req.rawBody)
       .digest("hex");
-    if (!secretEquals(signature, `sha256=${digest}`))
-      throw new UnauthorizedException("Assinatura inválida");
+    // Multiple v1 signatures are sent during secret rotation. All comparisons
+    // use fixed-size hashes; malformed values never reach a Buffer length check.
+    const valid = signature
+      .split(",")
+      .map((part) => part.trim())
+      .reduce(
+        (accepted, part) =>
+          (/^v1=[a-f0-9]{64}$/.test(part) &&
+            secretEquals(part, `v1=${digest}`)) ||
+          accepted,
+        false,
+      );
+    if (!valid) throw new UnauthorizedException("Assinatura inválida");
     return true;
   }
 }

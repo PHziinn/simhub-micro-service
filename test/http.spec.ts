@@ -13,15 +13,12 @@ import { configureApp } from "../src/config/configure-app";
 import { PrismaService } from "../src/database/prisma.service";
 import { SimHubClient } from "../src/simhub/simhub.client";
 import { QueryCache } from "../src/simhub/simhub-query.module";
+import { AccaWebhookWorker } from "../src/webhooks/webhook.worker";
+import { accaEvent } from "./acca.fixture";
 
 const key = "a".repeat(32);
 const secret = "s".repeat(32);
-const event = {
-  eventId: "event-1",
-  type: "n1.atualizado",
-  ticketId: "1183",
-  occurredAt: "2026-11-30T12:00:00Z",
-};
+const event = accaEvent;
 const queryRaw = jest.fn().mockResolvedValue([{ result: 1 }]);
 const eventCreate = jest.fn().mockResolvedValue({ id: "receipt-1" });
 const noteCreate = jest.fn().mockResolvedValue({ id: "operation-1" });
@@ -45,10 +42,20 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
     });
     jest.spyOn(Logger.prototype, "warn").mockImplementation();
     const { AppModule } = await import("../src/app.module");
+    const eventDb = {
+      accaWebhookEvent: {
+        create: eventCreate,
+        findUnique: jest.fn().mockResolvedValue(null),
+      },
+      accaWebhookJob: { upsert: jest.fn().mockResolvedValue({ id: "job-1" }) },
+      accaWebhookAudit: { create: jest.fn().mockResolvedValue({}) },
+    };
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(PrismaService)
       .useValue({
         $queryRaw: queryRaw,
+        ...eventDb,
+        $transaction: (fn: (tx: unknown) => unknown) => fn(eventDb),
         integrationEvent: {
           create: eventCreate,
           findUniqueOrThrow: jest.fn().mockResolvedValue({ id: "receipt-1" }),
@@ -61,6 +68,8 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
       })
       .overrideProvider(SimHubClient)
       .useValue({ request: upstream })
+      .overrideProvider(AccaWebhookWorker)
+      .useValue({})
       .compile();
     app = module.createNestApplication({ rawBody: true });
     configureApp(app);
@@ -747,15 +756,17 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
       .set("x-api-key", key)
       .set("content-type", "application/json")
       .set("x-acca-timestamp", timestamp)
-      .set("x-acca-signature", "sha256=" + digest)
+      .set("x-acca-event", event.evento)
+      .set("x-acca-delivery", event.evento_id)
+      .set("x-acca-attempt", "1")
+      .set("x-acca-signature", "v1=" + digest)
       .send(raw);
   }
 
   it("authenticates exact raw webhook bytes before persisting", async () => {
-    const result = await signed(event).expect(202);
+    const result = await signed(event).expect(200);
     expect(result.body).toEqual({
       receiptId: "receipt-1",
-      status: "RECEIVED",
       duplicate: false,
     });
     expect(eventCreate).toHaveBeenCalledTimes(1);
@@ -770,10 +781,86 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
     expect(eventCreate).not.toHaveBeenCalled();
   });
 
-  it("rejects unknown payload fields and large bodies", async () => {
-    await signed({ ...event, password: "private" }).expect(400);
-    await signed({ ...event, type: "x".repeat(70000) }).expect(413);
+  it("accepts a matching v1 signature during rotation", async () => {
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const digest = createHmac("sha256", secret)
+      .update(timestamp + ".")
+      .update(JSON.stringify(event))
+      .digest("hex");
+    await signed(event, timestamp)
+      .set("x-acca-signature", `v1=${"0".repeat(64)}, v1=${digest}`)
+      .expect(200);
+  });
+
+  it("authenticates noncanonical original bytes without reserializing JSON", async () => {
+    const raw = "\n" + JSON.stringify(event, null, 2) + "\n";
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const digest = createHmac("sha256", secret)
+      .update(timestamp + ".")
+      .update(raw)
+      .digest("hex");
+    await request(app.getHttpServer())
+      .post("/api/v1/webhooks/acca")
+      .set("x-api-key", key)
+      .set("content-type", "application/json")
+      .set("x-acca-event", event.evento)
+      .set("x-acca-delivery", event.evento_id)
+      .set("x-acca-attempt", "1")
+      .set("x-acca-timestamp", timestamp)
+      .set("x-acca-signature", `v1=${digest}`)
+      .send(raw)
+      .expect(200);
+    expect(
+      Buffer.from(eventCreate.mock.calls[0]![0].data.rawBody).toString(),
+    ).toBe(raw);
+  });
+
+  it("rejects missing or malformed signatures and inconsistent delivery headers", async () => {
+    for (const signature of ["", "sha256=" + "a".repeat(64), "v1=bad"])
+      await signed(event).set("x-acca-signature", signature).expect(401);
+    await signed(event).set("x-acca-event", "outro.evento").expect(400);
+    await signed(event).set("x-acca-delivery", "outro-id").expect(400);
+    await signed(event).set("x-acca-attempt", "0").expect(400);
     expect(eventCreate).not.toHaveBeenCalled();
+  });
+
+  it("requires the configured origin key before persisting a webhook", async () => {
+    await signed(event).set("x-api-key", "incorrect").expect(401);
+    expect(eventCreate).not.toHaveBeenCalled();
+  });
+
+  it("accepts forward-compatible fields according to the official schema", async () => {
+    await signed({
+      ...event,
+      campo_futuro: "valor",
+      status: "status_futuro",
+    }).expect(200);
+  });
+
+  it("does not acknowledge a failed durable receipt", async () => {
+    eventCreate.mockRejectedValueOnce(new Error("database unavailable"));
+    await signed(event).expect(503);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it("rejects invalid official payloads and large bodies", async () => {
+    await signed({ ...event, resumo: null }).expect(400);
+    await signed({ ...event, resumo: "x".repeat(2 * 1024 * 1024) }).expect(413);
+    expect(eventCreate).not.toHaveBeenCalled();
+  });
+
+  it("accepts official conversation bodies larger than the default 64 KiB limit", async () => {
+    await signed({
+      ...event,
+      chatlog: [
+        {
+          remetente: "contato",
+          mensagem: "x".repeat(70000),
+          date: event.data_conclusao,
+        },
+      ],
+    }).expect(200);
+    expect(eventCreate).toHaveBeenCalledTimes(1);
   });
 
   it("publishes the secured API contract in Swagger", async () => {

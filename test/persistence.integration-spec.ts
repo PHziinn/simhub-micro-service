@@ -7,6 +7,7 @@ import { NotasService } from "../src/notas/notas.module";
 import { ChamadosService } from "../src/chamados/chamados.module";
 import { QueryCache } from "../src/simhub/simhub-query.module";
 import { SimHubClient } from "../src/simhub/simhub.client";
+import { accaEvent } from "./acca.fixture";
 
 describe("PostgreSQL concurrency and idempotency", () => {
   let prisma: PrismaService;
@@ -22,8 +23,14 @@ describe("PostgreSQL concurrency and idempotency", () => {
   });
   afterAll(async () => {
     if (!prisma) return;
-    await prisma.integrationEvent.deleteMany({
-      where: { eventId: { startsWith: prefix } },
+    await prisma.accaWebhookAudit.deleteMany({
+      where: { job: { ticket: { startsWith: prefix } } },
+    });
+    await prisma.accaWebhookEvent.deleteMany({
+      where: { ticket: { startsWith: prefix } },
+    });
+    await prisma.accaWebhookJob.deleteMany({
+      where: { ticket: { startsWith: prefix } },
     });
     await prisma.noteOperation.deleteMany({
       where: { key: { startsWith: prefix } },
@@ -34,22 +41,23 @@ describe("PostgreSQL concurrency and idempotency", () => {
   it("deduplicates concurrent webhook deliveries and rejects event ID collisions", async () => {
     const service = new WebhooksService(prisma);
     const event = {
-      eventId: prefix + "-event",
-      type: "n1.atualizado",
-      ticketId: "1183",
-      occurredAt: "2026-11-30T12:00:00Z",
+      ...accaEvent,
+      evento_id: prefix + "-event",
+      ticket: prefix + "-ticket",
     };
+    const receive = (body: unknown) =>
+      service.receive(body, Buffer.from(JSON.stringify(body)));
     const results = await Promise.all(
-      Array.from({ length: 20 }, () => service.receive(event)),
+      Array.from({ length: 20 }, () => receive(event)),
     );
     expect(new Set(results.map((result) => result.receiptId)).size).toBe(1);
     expect(results.filter((result) => !result.duplicate)).toHaveLength(1);
-    await expect(
-      service.receive({ ...event, ticketId: "1184" }),
-    ).rejects.toMatchObject({ status: 409 });
+    await expect(receive({ ...event, ticket: "1184" })).rejects.toMatchObject({
+      status: 409,
+    });
     expect(
-      await prisma.integrationEvent.count({
-        where: { eventId: event.eventId },
+      await prisma.accaWebhookEvent.count({
+        where: { eventId: event.evento_id },
       }),
     ).toBe(1);
   });

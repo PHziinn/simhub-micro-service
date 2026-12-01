@@ -1,0 +1,18 @@
+export const accaEvent = {
+  evento: "chamado.finalizado" as const,
+  evento_id: "01KB5W3Q8M0N7ZC4XJ2R9T6HPD",
+  ticket: "20260091481",
+  status: "link_sem_internet",
+  desfecho_n1: "D3" as const,
+  motivo: null,
+  horario_sugerido: null,
+  resumo: "Contato informou que continua sem internet.",
+  conclusao: "O contato informou que o reinício não resolveu.",
+  duracao_util_segundos: 60,
+  duracao_total_segundos: 60,
+  data_abertura: "2026-11-30T12:00:00Z",
+  data_conclusao: "2026-11-30T12:01:00Z",
+  chatlog: [],
+  contatos_indicados: [],
+  midias: [],
+};

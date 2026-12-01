@@ -1,0 +1,218 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://acca.gorilash.com.br/schemas/callback-chamado-finalizado.v2.json",
+  "title": "Retorno final do chamado (chamado.finalizado), versão 2",
+  "description": "Corpo do POST enviado ao webhook da origem quando o chamado termina. Autenticado pela chave da origem (cabeçalho configurado, por padrão Authorization: Bearer <chave>) e assinado por HMAC (X-Acca-Signature). O mesmo corpo sai em GET /api/v1/chamados/{ticket}/resultado. Campos novos podem surgir; ignore os que não conhece e trate um status desconhecido como inconclusivo.",
+  "type": "object",
+  "required": [
+    "evento",
+    "evento_id",
+    "ticket",
+    "status",
+    "motivo",
+    "horario_sugerido",
+    "resumo",
+    "conclusao",
+    "duracao_util_segundos",
+    "duracao_total_segundos",
+    "data_abertura",
+    "data_conclusao",
+    "chatlog",
+    "contatos_indicados",
+    "midias"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "evento": {
+      "const": "chamado.finalizado",
+      "description": "Tipo do evento. Hoje só existe este; outros podem entrar no futuro sem mudar o formato."
+    },
+    "evento_id": {
+      "type": "string",
+      "description": "Identifica esta finalização. É o mesmo em todas as tentativas automáticas de entrega (use para descartar repetições); um reenvio manual pelo painel gera um id novo. Também vai no cabeçalho X-Acca-Delivery."
+    },
+    "ticket": {
+      "type": "string",
+      "description": "O ticket enviado na abertura do chamado."
+    },
+    "status": {
+      "enum": [
+        "sem_contato",
+        "indisponivel",
+        "sem_energia",
+        "link_off",
+        "link_sem_internet",
+        "falha_controladora",
+        "em_reforma",
+        "ferias",
+        "normalizado",
+        "inconclusivo"
+      ],
+      "description": "Resultado do atendimento. link_off: link de dados sem sinal (LOS), chamado ao provedor. link_sem_internet: Wi-Fi do projeto conectado, mas sem internet, chamado ao provedor. falha_controladora: as redes do projeto não aparecem, visita técnica da equipe do projeto. normalizado: voltou ao normal (inclui o equipamento religado no N1)."
+    },
+    "desfecho_n1": {
+      "enum": ["D1", "D2", "D3", "D4", "OK", null],
+      "description": "Código do desfecho no processo de análise N1, quando o roteiro o define; nulo quando não se aplica (ex.: indisponivel, sem_contato, inconclusivo). D1: equipamentos desligados, resolvido ao ligar o nobreak (status normalizado). D2: LOS no link (link_off). D3: Conectado sem internet (link_sem_internet). D4: redes do projeto não aparecem (falha_controladora). OK: voltou ao normal depois do reinício (normalizado). Escola sem energia sai como status sem_energia, com desfecho_n1 nulo."
+    },
+    "motivo": {
+      "type": ["string", "null"],
+      "description": "Texto curto explicando um inconclusivo ou indisponivel (ex.: \"O contato não pode atender agora e não indicou outro contato.\"). Nulo nos outros status."
+    },
+    "horario_sugerido": {
+      "type": ["string", "null"],
+      "format": "date-time",
+      "description": "Só no status indisponivel: o horário que o contato disse que poderia, quando disse e ele não cabe no prazo. Nulo se ele não deu horário. O ACCA não procura de novo; use para combinar por outro meio."
+    },
+    "resumo": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Resumo do atendimento em linguagem natural. Sempre preenchido, em todos os status; quando ninguém respondeu, é um texto fixo do que foi tentado (ex.: \"Tentamos 6 contatos em 3 números entre 08:10 e 10:10, sem resposta.\")."
+    },
+    "conclusao": {
+      "type": "string",
+      "minLength": 1,
+      "description": "O provável motivo da queda e por que o chamado chegou a este status, em 1 a 3 frases em texto simples, citando só evidências que existem no chamado (respostas, foto, reinício, dados da Omada). Ex.: \"Classificado como link_off: a escola tem energia, a luz do aparelho do provedor está vermelha e a conexão não voltou após reiniciar.\" Sempre preenchido."
+    },
+    "duracao_util_segundos": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Tempo de atendimento contado só dentro do horário útil (o relógio pausa à noite, aos domingos e nos feriados)."
+    },
+    "duracao_total_segundos": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Tempo corrido entre a abertura e a conclusão."
+    },
+    "data_abertura": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "data_conclusao": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "chatlog": {
+      "type": "array",
+      "description": "Conversa em ordem cronológica. Áudio aparece como o texto transcrito.",
+      "items": {
+        "type": "object",
+        "required": ["remetente", "mensagem", "date"],
+        "additionalProperties": true,
+        "properties": {
+          "remetente": {
+            "type": "string",
+            "description": "\"agente\" para o que o ACCA enviou; para o que o contato enviou, o nome do contato informado na abertura."
+          },
+          "mensagem": { "type": "string" },
+          "date": { "type": "string", "format": "date-time" },
+          "midia_id": {
+            "type": "string",
+            "description": "Presente quando a mensagem tem foto ou vídeo; o id está em midias[].id."
+          },
+          "apagada_pelo_remetente_em": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Presente quando a pessoa apagou a mensagem no WhatsApp. O conteúdo é guardado no momento do recebimento: apagar no WhatsApp não remove do retorno, só registra quando foi apagada."
+          },
+          "indicado_por": {
+            "type": "string",
+            "description": "Presente nas mensagens trocadas com um contato indicado durante a conversa: o nome de quem indicou."
+          },
+          "transcricao": {
+            "const": true,
+            "description": "Presente quando a mensagem era um áudio e o texto é a transcrição."
+          }
+        }
+      }
+    },
+    "contatos_indicados": {
+      "type": "array",
+      "description": "Contatos que uma pessoa indicou durante o atendimento (vazio se nenhum). Eles entraram no rodízio e receberam a abertura citando quem indicou.",
+      "items": {
+        "type": "object",
+        "required": [
+          "nome",
+          "telefone",
+          "indicado_por",
+          "indicado_em",
+          "respondeu"
+        ],
+        "additionalProperties": true,
+        "properties": {
+          "nome": { "type": "string" },
+          "telefone": {
+            "type": "string",
+            "pattern": "^\\+[1-9][0-9]{7,14}$",
+            "description": "Telefone do contato indicado, em E.164 (o mesmo formato da entrada), para atualizar o cadastro."
+          },
+          "indicado_por": {
+            "type": "object",
+            "description": "Quem indicou o contato.",
+            "required": ["nome", "telefone"],
+            "additionalProperties": true,
+            "properties": {
+              "nome": { "type": "string" },
+              "telefone": {
+                "type": "string",
+                "pattern": "^\\+[1-9][0-9]{7,14}$"
+              }
+            }
+          },
+          "indicado_em": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "Quando a indicação foi feita."
+          },
+          "respondeu": {
+            "type": "boolean",
+            "description": "Se o contato indicado respondeu ao ACCA."
+          }
+        }
+      }
+    },
+    "midias": {
+      "type": "array",
+      "description": "Fotos e vídeos aceitos como evidência.",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "tipo",
+          "mime",
+          "tamanho_bytes",
+          "sha256",
+          "remetente",
+          "data",
+          "descricao",
+          "url",
+          "url_expira_em",
+          "download_api"
+        ],
+        "additionalProperties": true,
+        "properties": {
+          "id": { "type": "string" },
+          "tipo": { "enum": ["foto", "video"] },
+          "mime": { "type": "string" },
+          "tamanho_bytes": { "type": "integer", "minimum": 0 },
+          "sha256": {
+            "type": ["string", "null"],
+            "description": "Hash do arquivo, para conferir o download."
+          },
+          "remetente": { "type": "string" },
+          "data": { "type": "string", "format": "date-time" },
+          "descricao": { "type": ["string", "null"] },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Link de download assinado, válido por um prazo configurável (padrão 72 horas; nunca além do fim da retenção). Não precisa de token: trate-o como segredo."
+          },
+          "url_expira_em": { "type": "string", "format": "date-time" },
+          "download_api": {
+            "type": "string",
+            "description": "Caminho para baixar a mesma mídia com a chave da API (Authorization: Bearer), enquanto houver retenção (configurável, padrão 90 dias)."
+          }
+        }
+      }
+    }
+  }
+}

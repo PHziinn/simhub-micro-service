@@ -1,6 +1,6 @@
 generator client {
-  provider = "prisma-client"
-  output = "../src/generated/prisma"
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
   moduleFormat = "cjs"
 }
 
@@ -33,4 +33,52 @@ model NoteOperation {
   status      String   @default("PENDING") @db.VarChar(32)
   createdAt   DateTime @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+}
+
+// Durable ACCA inbox. Original bytes and JSON contain personal data: restrict DB access.
+model AccaWebhookEvent {
+  id          String         @id @default(uuid()) @db.Uuid
+  eventId     String         @unique
+  ticket      String
+  payloadHash String         @db.Char(64)
+  rawBody     Bytes
+  payload     Json
+  receivedAt  DateTime       @default(now()) @db.Timestamptz(3)
+  jobId       String         @db.Uuid
+  job         AccaWebhookJob @relation(fields: [jobId], references: [id])
+
+  @@index([jobId])
+}
+
+// One N1 finalization per ticket, including manual redeliveries with new event IDs.
+model AccaWebhookJob {
+  id               String             @id @default(uuid()) @db.Uuid
+  ticket           String             @unique
+  payload          Json
+  status           String             @default("PENDING") @db.VarChar(32)
+  attempts         Int                @default(0)
+  nextAttemptAt    DateTime           @default(now()) @db.Timestamptz(3)
+  leaseToken       String?            @db.Uuid
+  leaseUntil       DateTime?          @db.Timestamptz(3)
+  internalTicketId String?
+  lastError        String?            @db.VarChar(80)
+  completedAt      DateTime?          @db.Timestamptz(3)
+  createdAt        DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime           @updatedAt @db.Timestamptz(3)
+  events           AccaWebhookEvent[]
+  audit            AccaWebhookAudit[]
+
+  @@index([status, nextAttemptAt])
+  @@index([status, leaseUntil])
+}
+
+model AccaWebhookAudit {
+  id        String         @id @default(uuid()) @db.Uuid
+  jobId     String         @db.Uuid
+  job       AccaWebhookJob @relation(fields: [jobId], references: [id])
+  action    String         @db.VarChar(80)
+  eventId   String?
+  createdAt DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@index([jobId, createdAt])
 }

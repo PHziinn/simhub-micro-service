@@ -34,7 +34,7 @@ npm run start:dev
 | `ACCA_N1_ALLOWED_INEPS`           | INEPs autorizados pela ACCA, separados por vírgula; vazio bloqueia consultas N1   |
 | `ACCA_N1_ALLOWED_TICKETS`         | Opcional: tickets separados por vírgula; restringe ainda mais os INEPs permitidos |
 | `SIMHUB_QUERY_CACHE_TTL_MS`       | TTL de consultas em memória; padrão `30000`, máximo `300000`                      |
-| `OMADA_STATUS_MAX_AGE_MS`         | Idade máxima da sincronização Omada; padrão `300000` (5 min), máximo `86400000`    |
+| `OMADA_STATUS_MAX_AGE_MS`         | Idade máxima da sincronização Omada; padrão `300000` (5 min), máximo `86400000`   |
 | `SIMHUB_CACHE_MAX_ENTRIES`        | Máximo de entradas e de consultas distintas em andamento; padrão `200`            |
 | `SIMHUB_MAX_QUERY_PAGES`          | Limite de páginas originais por varredura; padrão `1000`; excedê-lo retorna 503   |
 | `SIMHUB_CHAMADOS_FILTER_MAP`      | JSON com nomes de filtros confirmados no SimHub; padrão `{}`                      |
@@ -58,17 +58,17 @@ O Compose aguarda PostgreSQL saudável, aplica migrations em um contêiner separ
 
 Prefixo `/api/v1`. Todas as rotas exigem `x-api-key: <ACCA_API_KEY>`, incluindo health e, quando habilitados, `/api/docs`, `/api/docs-json` e `/api/docs-yaml`. O serviço não oferece endpoint para obter a sessão do SimHub.
 
-| Método e rota                   | Comportamento                                                   |
-| ------------------------------- | --------------------------------------------------------------- |
-| `GET /chamados?page=1&limit=20` | Consulta `GET /chamados` no SimHub                              |
-| `GET /chamados/:ticket`         | Consulta pelo ticket exato, dentro do escopo N1 autorizado      |
+| Método e rota                   | Comportamento                                                             |
+| ------------------------------- | ------------------------------------------------------------------------- |
+| `GET /chamados?page=1&limit=20` | Consulta `GET /chamados` no SimHub                                        |
+| `GET /chamados/:ticket`         | Consulta pelo ticket exato, dentro do escopo N1 autorizado                |
 | `GET /chamados/:ticket/omada`   | Snapshot Omada derivado do SimHub, com validade temporal e quatro estados |
-| `GET /contatos/:inep`           | Responsáveis da escola vinculada a chamado autorizado           |
-| `GET /contatos?page=1&limit=20` | Lista paginada dos contatos de escolas com chamados autorizados |
-| `POST /chamados/:ticket/notas`  | Resolve ticket autorizado; recebe `nota` e `idempotency_key` no JSON    |
-| `POST /webhooks/acca`           | Valida e persiste o recebimento de evento; responde 202         |
-| `GET /health/live`              | Processo ativo                                                  |
-| `GET /health/ready`             | Testa PostgreSQL; 503 se indisponível                           |
+| `GET /contatos/:inep`           | Responsáveis da escola vinculada a chamado autorizado                     |
+| `GET /contatos?page=1&limit=20` | Lista paginada dos contatos de escolas com chamados autorizados           |
+| `POST /chamados/:ticket/notas`  | Resolve ticket autorizado; recebe `nota` e `idempotency_key` no JSON      |
+| `POST /webhooks/acca`           | Valida e persiste chamado.finalizado; responde 200                        |
+| `GET /health/live`              | Processo ativo                                                            |
+| `GET /health/ready`             | Testa PostgreSQL; 503 se indisponível                                     |
 
 As listagens retornam `{ data, total, page, limit, totalPages }`. `page` começa em 1 e `limit` aceita 1 a 100. Os endpoints por ticket e INEP retornam um único objeto. A listagem de chamados aceita `inep` (oito dígitos, mantendo zeros iniciais), `analista_id`, `ticket` e `status`. Os filtros são exatos e combinados por AND; `status` corresponde a `status_geral`. Parâmetros desconhecidos ou inválidos retornam 400.
 
@@ -84,7 +84,7 @@ Antes de usar as consultas, configure `ACCA_N1_ALLOWED_INEPS` com a lista aprova
 
 Contatos são vinculados por igualdade exata entre `escola_inep` de um chamado autorizado e `inep` da agenda. Escola autorizada sem chamado correspondente não disponibiliza contatos. Os identificadores INEP devem vir como strings de oito dígitos na API original.
 
-O cache temporário é local a cada processo, com TTL, limite de entradas, descarte LRU e compartilhamento de consultas simultâneas equivalentes. Guarda apenas páginas externas projetadas, resultados individuais permitidos e os INEPs dos chamados autorizados necessários ao vínculo. Páginas brutas do fornecedor são processadas uma por vez e descartadas; falhas não são armazenadas. A relação escola/chamado e o resultado de contatos têm TTLs próprios, portanto a atualização desse vínculo pode levar até duas vezes o TTL. Os dados de consulta não são gravados em PostgreSQL; o banco continua restrito aos recibos de eventos e idempotência de notas.
+O cache temporário é local a cada processo, com TTL, limite de entradas, descarte LRU e compartilhamento de consultas simultâneas equivalentes. Guarda apenas páginas externas projetadas, resultados individuais permitidos e os INEPs dos chamados autorizados necessários ao vínculo. Páginas brutas do fornecedor são processadas uma por vez e descartadas; falhas não são armazenadas. A relação escola/chamado e o resultado de contatos têm TTLs próprios, portanto a atualização desse vínculo pode levar até duas vezes o TTL. Os dados de consulta não são gravados em PostgreSQL; o banco guarda também o inbox durável e a auditoria dos retornos ACCA.
 
 Chamados expõem somente `id`, `ticket`, `escola_inep`, `escola_nome`, `cidade`, `uf`, `regional`, `provedor`, `status_eace`, `status_omada`, `prioridade`, `analista_id`, `falha`, `analise_inicial`, `devolutiva_tecnica`, `ultima_nota_texto`, `status_geral`, `tem_whatsapp`, `omada_resumo`, `sincronizado_em` e `updated_at`. Campos ausentes são omitidos; resumo Omada ausente é `null`. Contatos expõem `inep`, `escola`, `municipio`, `uf`, `provedor` e `pessoas`, com `id`, `titulo`, `nome`, `whatsapp`, `observacao` e `ordem`. Cabeçalhos, cookies, tokens, configurações Axios e campos extras do fornecedor não são repassados. Os dados pessoais permitidos não são registrados em logs.
 
@@ -110,34 +110,59 @@ Timeout, erro de comunicação ou falha após o envio deixam a operação `UNCER
 
 ### Webhook ACCA
 
-Este é um contrato de entrada **definido pelo microserviço**; sua adoção pelo produtor ACCA precisa ser acordada. Ele registra recebimento, sem atualizar chamados ou disparar atendimento. Tipos de evento são rótulos opacos, sem automação associada.
+Implementa o contrato oficial de [integração ACCA](https://gts-acca.homolog.gorilash.com.br/integracao), confirmado no [OpenAPI](https://gts-acca.homolog.gorilash.com.br/integracao/openapi.yaml) e no [JSON Schema v2](https://gts-acca.homolog.gorilash.com.br/integracao/callback.schema.json). Uma cópia do schema recebido está em `src/webhooks/contracts/acca-callback.schema.json`. O contrato anterior do microserviço (`eventId/type/ticketId/occurredAt`, assinatura `sha256=` e HTTP 202) foi substituído. Os recibos antigos de `IntegrationEvent` são mantidos como histórico e não são processados como retornos oficiais.
 
-```json
-{
-  "eventId": "acca-evento-001",
-  "type": "n1.atendimento.atualizado",
-  "ticketId": "1183",
-  "occurredAt": "2026-11-30T12:00:00Z"
-}
-```
+`POST /api/v1/webhooks/acca` recebe `evento: chamado.finalizado`, `evento_id`, `ticket`, `status`, `motivo`, `horario_sugerido`, `resumo`, `conclusao`, durações útil/total em segundos, datas de abertura/conclusão e os arrays `chatlog`, `contatos_indicados` e `midias`. `desfecho_n1` é opcional: `D1`, `D2`, `D3`, `D4`, `OK` ou `null`. Campos novos são aceitos e ignorados no processamento; um status desconhecido é tratado como inconclusivo, conforme orientação oficial. O schema valida também os objetos dos arrays, datas e campos nulos obrigatórios.
 
-Além de `x-api-key`, envie `x-acca-timestamp` com Unix timestamp em segundos e `x-acca-signature` como `sha256=<hexadecimal minúsculo>`. A assinatura é HMAC-SHA256 com `ACCA_WEBHOOK_SECRET` sobre `timestamp + "." + bytes originais do JSON`. Tolerância: cinco minutos para mais ou para menos. Cada reentrega fora dessa janela deve ser assinada novamente, mantendo `eventId`.
+Cabeçalhos exigidos:
 
-Exemplo do cálculo no produtor Node.js:
+- `x-api-key: <ACCA_API_KEY>`: configure este nome de cabeçalho na origem ACCA. A documentação permite cabeçalho customizado; seu padrão é `Authorization: Bearer`, enquanto este serviço usa a chave pura em `x-api-key`.
+- `X-Acca-Event: chamado.finalizado`.
+- `X-Acca-Delivery`: igual ao `evento_id` do corpo.
+- `X-Acca-Attempt`: inteiro positivo.
+- `X-Acca-Timestamp`: Unix em segundos, tolerância de 300 segundos no passado e no futuro.
+- `X-Acca-Signature: v1=<hexadecimal minúsculo>`: HMAC-SHA256 com `ACCA_WEBHOOK_SECRET`, calculado sobre `timestamp + "." + bytes originais do corpo`. Valores `v1=` separados por vírgula são aceitos durante rotação; basta um corresponder ao segredo configurado. A comparação usa `timingSafeEqual` por meio de hashes de tamanho fixo.
+
+Exemplo de assinatura no produtor Node.js:
 
 ```typescript
 const body = JSON.stringify(event);
 const timestamp = String(Math.floor(Date.now() / 1000));
 const signature =
-  "sha256=" +
+  "v1=" +
   createHmac("sha256", secret)
     .update(timestamp + ".")
     .update(body)
     .digest("hex");
-// Enviar exatamente a string body, sem serializar novamente.
+// Enviar exatamente body como application/json, sem serializar novamente.
 ```
 
-Eventos são únicos por origem e `eventId`. Duplicatas equivalentes retornam o mesmo recibo com `duplicate: true`; conteúdo divergente com o mesmo identificador retorna 409. Persistem-se apenas os campos validados e um hash, sem payload arbitrário ou segredos. Não há prazo automático de exclusão das chaves; apagar registros permite reentregas serem aceitas novamente. Planeje retenção conforme a janela de reentrega da integração.
+O Nest preserva `rawBody`. Assinaturas inválidas retornam 401; payload/cabeçalhos inconsistentes, 400; mesmo `evento_id` com bytes diferentes, 409; indisponibilidade de persistência, 503. O limite do webhook é 2 MiB para comportar a conversa completa (413 acima disso); as demais rotas mantêm 64 KiB. **HTTP 200 confirma apenas a gravação durável**, com `{ receiptId, duplicate }`, sem depender da disponibilidade do SimHub. Recibo, job e auditoria são gravados na mesma transação. Eventos repetidos retornam o mesmo recibo; reenvios manuais com novo `evento_id` geram outro recibo, mas compartilham um único job por `ticket`, pois a ACCA documenta uma finalização N1 por ticket.
+
+O worker consulta a fila ao iniciar e a cada cinco segundos. Usa leases de dois minutos e transições condicionais no PostgreSQL para coordenar réplicas. O chamado é identificado por ticket exato após a persistência e confirmação HTTP, usando `ChamadosService` e o `SimHubClient` autenticado existente, dentro do escopo `ACCA_N1_ALLOWED_INEPS`/`ACCA_N1_ALLOWED_TICKETS`. A identificação assíncrona permite guardar o retorno mesmo quando o SimHub está fora do ar. O ID interno validado é usado exclusivamente em `POST chamados/{id}/notas`, com `{ nota }`.
+
+A nota transcreve status, `desfecho_n1`, resumo, conclusão, motivo, horário sugerido, datas e durações recebidos, atribuindo os dados à ACCA. `link_sem_internet`/D3 e `falha_controladora`/D4 são preservados sem acrescentar testes ou diagnósticos. Não se infere D3/D4 quando o código não foi recebido. Nenhum status de chamado é alterado, mesmo com `normalizado`: terminar o N1 não equivale a resolver a falha. A conversa, contatos e mídias permanecem no recibo, sem inclusão automática na nota nem downloads de URLs recebidas. Notas acima de 10.000 caracteres ficam em `FAILED/NOTE_TOO_LONG`, preservando o conteúdo original para tratamento pelo operador.
+
+Estados e recuperação:
+
+| Estado       | Significado e ação                                                                                                       |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `PENDING`    | Persistido, aguardando processamento; recuperado na inicialização.                                                       |
+| `PROCESSING` | Consulta em andamento; lease vencido permite retomada por outro worker.                                                  |
+| `RETRY`      | Consulta ao SimHub falhou; nova tentativa com espera exponencial de 10 s até uma hora, no máximo oito tentativas.        |
+| `WRITING`    | Intenção de enviar a nota confirmada no banco antes do POST. Se houver interrupção, o lease vencido leva a `UNCERTAIN`.  |
+| `SUCCEEDED`  | SimHub confirmou a nota e o sucesso local foi persistido.                                                                |
+| `NOT_FOUND`  | Ticket inexistente ou fora do escopo autorizado; requer conferência pelo operador.                                       |
+| `FAILED`     | Limite de tentativas ou nota grande demais; requer tratamento pelo operador.                                             |
+| `UNCERTAIN`  | Falha/timeout no POST, interrupção durante o envio ou falha no registro do sucesso. Nunca repete a nota automaticamente. |
+
+A auditoria em `AccaWebhookAudit` registra recebimentos, duplicatas e transições junto com cada alteração de estado; guarda identificadores e datas, sem copiar texto pessoal para logs. Consulte `AccaWebhookJob` para estado, tentativas, erro sanitizado e ID interno. Antes de reprocessar `NOT_FOUND` ou `FAILED`, corrija o vínculo/escopo ou a causa e registre a intervenção em auditoria na mesma transação da volta a `PENDING` (zerando tentativas, lease e `nextAttemptAt`).
+
+Para `UNCERTAIN`, confira primeiro as notas reais do chamado no SimHub, procurando o identificador `Evento:` da nota. Se a nota estiver presente, registre a reconciliação em auditoria e marque `SUCCEEDED`. Somente com confirmação de que a nota não foi aplicada, registre a decisão e retorne o job a `PENDING`. Enquanto o resultado estiver incerto, mantenha o bloqueio. Não há endpoint público de desbloqueio; o operador deve executar a correção no banco em transação. Sem uma chave de idempotência documentada no SimHub, não é possível garantir entrega exatamente uma vez na janela entre o POST e a gravação local.
+
+`AccaWebhookEvent` guarda corpo original e JSON completos para recuperação e auditoria. Esses dados incluem contatos, conversas e URLs assinadas de mídia: restrinja o acesso ao banco e aos backups e aplique a política de retenção da organização. Não remova as chaves de deduplicação dentro da janela de reentrega; remover o job permite uma nova nota para o mesmo ticket. As tabelas antigas de notas mantêm seu comportamento anterior.
+
+Aplique a migration antes de iniciar a versão atualizada: `npm run db:deploy`. Configure `ACCA_WEBHOOK_SECRET` e combine `x-api-key` com a equipe ACCA.
 
 ## Sessão do SimHub
 
@@ -158,9 +183,9 @@ Axios tem timeout, limites de tamanho, HTTPS obrigatório e redirects desabilita
 
 ## Módulos e operação
 
-`SimHubModule`, `AuthModule`, `ChamadosModule`, `ContatosModule`, `OmadaModule`, `NotasModule`, `WebhooksModule` e `HealthModule`, com um `DatabaseModule` compartilhado. Controllers tratam HTTP, serviços coordenam as operações e o `SimHubClient` concentra as requisições autenticadas. Prisma acessa diretamente os dois modelos necessários: recibos de eventos e idempotência de notas.
+`SimHubModule`, `AuthModule`, `ChamadosModule`, `ContatosModule`, `OmadaModule`, `NotasModule`, `WebhooksModule` e `HealthModule`, com um `DatabaseModule` compartilhado. Controllers tratam HTTP, serviços coordenam as operações e o `SimHubClient` concentra as requisições autenticadas. Prisma guarda recibos históricos, idempotência de notas e o inbox ACCA com jobs e auditoria.
 
-Validação global transforma DTOs e rejeita propriedades desconhecidas. Corpos JSON são limitados a 64 KiB. Exceções retornam mensagem sanitizada e `x-request-id` gerado pelo servidor. Logs incluem apenas eventos internos, método, status e identificador de requisição; não incluem payloads, URLs, headers ou exceções externas. Erros de inicialização também são sanitizados. Health de prontidão consulta apenas PostgreSQL e não faz login no SimHub.
+Validação global transforma DTOs e rejeita propriedades desconhecidas nas APIs de consulta/notas. O webhook usa o JSON Schema oficial e aceita campos novos conforme esse contrato. Corpos JSON são limitados a 64 KiB nas APIs gerais e a 2 MiB no webhook ACCA. Exceções retornam mensagem sanitizada e `x-request-id` gerado pelo servidor. Logs incluem apenas eventos internos, método, status e identificador de requisição; não incluem payloads, URLs, headers ou exceções externas. Erros de inicialização também são sanitizados. Health de prontidão consulta apenas PostgreSQL e não faz login no SimHub.
 
 ## Verificação
 

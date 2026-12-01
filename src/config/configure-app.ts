@@ -22,6 +22,16 @@ export function configureApp(app: INestApplication) {
     },
   );
   // Register through Nest to preserve the rawBody verification hook.
+  // ACCA includes the complete conversation and media metadata in its callback.
+  // Match this route before the smaller parser used by the other APIs.
+  (
+    app as import("@nestjs/platform-express").NestExpressApplication
+  ).useBodyParser("json", {
+    limit: "2mb",
+    type: (req) =>
+      /^\/api\/v1\/webhooks\/acca\/?(?:\?|$)/.test(req.url ?? "") &&
+      /^application\/json(?:\s*;|$)/i.test(req.headers["content-type"] ?? ""),
+  });
   (
     app as import("@nestjs/platform-express").NestExpressApplication
   ).useBodyParser("json", { limit: "64kb" });
@@ -46,13 +56,11 @@ export function configureApp(app: INestApplication) {
           app.get(ConfigService).getOrThrow<string>("ACCA_API_KEY"),
         )
       ) {
-        res
-          .status(401)
-          .json({
-            statusCode: 401,
-            message: "Requisição rejeitada",
-            requestId: res.getHeader("x-request-id"),
-          });
+        res.status(401).json({
+          statusCode: 401,
+          message: "Requisição rejeitada",
+          requestId: res.getHeader("x-request-id"),
+        });
         return;
       }
       next();
