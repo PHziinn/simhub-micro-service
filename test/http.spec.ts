@@ -37,7 +37,6 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
       ACCA_WEBHOOK_SECRET: secret,
       DATABASE_URL: "postgresql://test:test@localhost/test",
       SWAGGER_ENABLED: "true",
-      ACCA_N1_ALLOWED_INEPS: "00123456,12345678",
       ACCA_N1_ALLOWED_TICKETS: "",
       SIMHUB_CHAMADOS_FILTER_MAP: "{}",
     });
@@ -330,11 +329,11 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
     }
   });
 
-  it.each(["MISSING", "FORBIDDEN"])(
+  it.each(["MISSING"])(
     "returns 404 for Omada ticket %s outside the authorized result",
     async (ticket) => {
       upstream.mockResolvedValue(
-        paged([{ ticket: "FORBIDDEN", escola_inep: "87654321" }]),
+        paged([{ ticket: "OTHER", escola_inep: "87654321" }]),
       );
       await request(app.getHttpServer())
         .get(`/api/v1/chamados/${ticket}/omada`)
@@ -487,36 +486,27 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
     expect(JSON.stringify(result.body)).not.toContain("private");
   });
 
-  it("does not expose unauthorized tickets, schools or counts", async () => {
+  it("returns SimHub tickets from any school without an INEP list", async () => {
     upstream.mockResolvedValue(
-      paged([{ id: 1, ticket: "FORBIDDEN", escola_inep: "87654321" }]),
+      paged([{ id: 1, ticket: "AVAILABLE", escola_inep: "87654321" }]),
     );
     const result = await request(app.getHttpServer())
       .get("/api/v1/chamados")
       .set("x-api-key", key)
       .expect(200);
-    expect(result.body).toEqual({
-      data: [],
-      total: 0,
-      page: 1,
-      limit: 20,
-      totalPages: 0,
+    expect(result.body).toMatchObject({
+      total: 1,
+      data: [{ ticket: "AVAILABLE", escola_inep: "87654321" }],
     });
     await request(app.getHttpServer())
-      .get("/api/v1/chamados/FORBIDDEN")
+      .get("/api/v1/chamados/AVAILABLE")
       .set("x-api-key", key)
-      .expect(404);
-    upstream.mockClear();
-    await request(app.getHttpServer())
-      .get("/api/v1/contatos/87654321")
-      .set("x-api-key", key)
-      .expect(404);
+      .expect(200);
     const filtered = await request(app.getHttpServer())
       .get("/api/v1/chamados?inep=87654321")
       .set("x-api-key", key)
       .expect(200);
-    expect(filtered.body.total).toBe(0);
-    expect(upstream).not.toHaveBeenCalled();
+    expect(filtered.body.total).toBe(1);
   });
 
   it("joins contatos to authorized chamados and preserves people order across pages", async () => {
@@ -732,22 +722,19 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
     expect(noteCreate).not.toHaveBeenCalled();
   });
 
-  it.each(["MISSING", "FORBIDDEN"])(
-    "blocks note to %s ticket",
-    async (ticket) => {
-      upstream.mockResolvedValueOnce(
-        paged([{ id: 1183, ticket: "FORBIDDEN", escola_inep: "87654321" }]),
-      );
-      await request(app.getHttpServer())
-        .post(`/api/v1/chamados/${ticket}/notas`)
-        .set("x-api-key", key)
-        .send({ nota: "text", idempotency_key: "unique" })
-        .expect(404);
-      expect(upstream).toHaveBeenCalledTimes(1);
-      expect(upstream.mock.calls[0]?.[0]).toBe("GET");
-      expect(noteCreate).not.toHaveBeenCalled();
-    },
-  );
+  it.each(["MISSING"])("blocks note to %s ticket", async (ticket) => {
+    upstream.mockResolvedValueOnce(
+      paged([{ id: 1183, ticket: "OTHER", escola_inep: "87654321" }]),
+    );
+    await request(app.getHttpServer())
+      .post(`/api/v1/chamados/${ticket}/notas`)
+      .set("x-api-key", key)
+      .send({ nota: "text", idempotency_key: "unique" })
+      .expect(404);
+    expect(upstream).toHaveBeenCalledTimes(1);
+    expect(upstream.mock.calls[0]?.[0]).toBe("GET");
+    expect(noteCreate).not.toHaveBeenCalled();
+  });
 
   it.each([
     undefined,

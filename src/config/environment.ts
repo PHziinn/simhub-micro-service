@@ -95,7 +95,6 @@ export function validateEnvironment(env: Record<string, unknown>) {
   }
   result.SWAGGER_ENABLED = env.SWAGGER_ENABLED === "true";
   for (const [key, pattern] of [
-    ["ACCA_N1_ALLOWED_INEPS", /^\d{8}$/],
     ["ACCA_N1_ALLOWED_TICKETS", /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/],
   ] as const) {
     const value = env[key] ?? "";

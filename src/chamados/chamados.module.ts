@@ -105,22 +105,17 @@ export class ChamadosService {
       async () => {
         const data: ReturnType<ChamadosService["projection"]>[] = [];
         let total = 0;
-        if (
-          this.scope.enabled() &&
-          (!query.inep || this.scope.school(query.inep))
-        ) {
-          for await (const value of this.pages.read(
-            "chamados",
-            this.upstreamFilters(query),
-          )) {
-            if (!this.matches(value, query)) continue;
-            if (
-              total >= (query.page - 1) * query.limit &&
-              data.length < query.limit
-            )
-              data.push(this.projection(value));
-            total++;
-          }
+        for await (const value of this.pages.read(
+          "chamados",
+          this.upstreamFilters(query),
+        )) {
+          if (!this.matches(value, query)) continue;
+          if (
+            total >= (query.page - 1) * query.limit &&
+            data.length < query.limit
+          )
+            data.push(this.projection(value));
+          total++;
         }
         return {
           data,
@@ -133,7 +128,6 @@ export class ChamadosService {
     );
   }
   byTicket(ticket: string) {
-    if (!this.scope.enabled()) throw new NotFoundException();
     return this.cache.get(`chamado:${ticket}`, async () => {
       const query = Object.assign(new ChamadosQueryDto(), { ticket });
       for await (const value of this.pages.read(
@@ -147,10 +141,10 @@ export class ChamadosService {
   }
   authorizedSchools(): Promise<string[]> {
     return this.cache.get("chamados:authorized-schools", async () => {
-      if (!this.scope.enabled()) return [];
       const schools = new Set<string>();
       for await (const value of this.pages.read("chamados")) {
-        if (this.scope.chamado(value)) schools.add(value.escola_inep as string);
+        if (this.scope.chamado(value) && this.scope.school(value.escola_inep))
+          schools.add(value.escola_inep as string);
       }
       return [...schools];
     });

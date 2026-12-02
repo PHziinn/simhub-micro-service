@@ -35,31 +35,56 @@ describe("N1 scope and upstream pagination", () => {
   }
   beforeEach(() => request.mockReset());
 
-  it("fails closed with no N1 scope, without reading upstream", async () => {
+  it("reads SimHub without a preconfigured INEP list", async () => {
     const { service } = setup();
-    await expect(service.list(new ChamadosQueryDto())).resolves.toMatchObject({
-      data: [],
-      total: 0,
+    const data = [
+      { ticket: "A", escola_inep: "00123456" },
+      { ticket: "B", escola_inep: "87654321" },
+      { ticket: "C" },
+    ];
+    request.mockResolvedValue({
+      data,
+      total: 3,
+      page: 1,
+      limit: 20,
+      totalPages: 1,
     });
-    expect(() => service.byTicket("A")).toThrow(NotFoundException);
-    await expect(service.authorizedSchools()).resolves.toEqual([]);
-    expect(request).not.toHaveBeenCalled();
+    await expect(service.list(new ChamadosQueryDto())).resolves.toMatchObject({
+      total: 3,
+      data,
+    });
+    await expect(service.byTicket("B")).resolves.toMatchObject(data[1]!);
+    await expect(service.authorizedSchools()).resolves.toEqual([
+      "00123456",
+      "87654321",
+    ]);
+    expect(request).toHaveBeenCalledWith("GET", "chamados", {
+      params: { page: 1, limit: 20 },
+    });
   });
 
-  it("intersects the optional ticket list with the allowed schools", () => {
-    const { scope } = setup({
-      ACCA_N1_ALLOWED_INEPS: "00123456",
-      ACCA_N1_ALLOWED_TICKETS: "A,B",
-    });
-    expect(scope.chamado({ ticket: "A", escola_inep: "00123456" })).toBe(true);
+  it("preserves the optional ticket restriction without an INEP list", async () => {
+    const { scope, service } = setup({ ACCA_N1_ALLOWED_TICKETS: "A,B" });
+    expect(scope.chamado({ ticket: "A", escola_inep: "87654321" })).toBe(true);
     expect(scope.chamado({ ticket: "C", escola_inep: "00123456" })).toBe(false);
-    expect(scope.chamado({ ticket: "A", escola_inep: "87654321" })).toBe(false);
-    expect(scope.chamado({ ticket: "A" })).toBe(false);
+    request.mockResolvedValue({
+      data: [{ ticket: "C", escola_inep: "00123456" }],
+      total: 1,
+      page: 1,
+      limit: 20,
+      totalPages: 1,
+    });
+    await expect(service.list(new ChamadosQueryDto())).resolves.toMatchObject({
+      total: 0,
+    });
+    await expect(service.byTicket("C")).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    await expect(service.authorizedSchools()).resolves.toEqual([]);
   });
 
   it("forwards only configured filters and still enforces local scope and exact matching", async () => {
     const { service } = setup({
-      ACCA_N1_ALLOWED_INEPS: "00123456",
       SIMHUB_CHAMADOS_FILTER_MAP:
         '{"inep":"escola_inep","status":"status_geral","ticket":"ticket","analista_id":"analista_id"}',
     });
@@ -98,7 +123,6 @@ describe("N1 scope and upstream pagination", () => {
 
   it("fails rather than returning partial results at the scan limit", async () => {
     const { service } = setup({
-      ACCA_N1_ALLOWED_INEPS: "00123456",
       SIMHUB_MAX_QUERY_PAGES: 1,
     });
     request.mockResolvedValue({
@@ -118,7 +142,7 @@ describe("N1 scope and upstream pagination", () => {
   });
 
   it("detects changing totals between upstream pages", async () => {
-    const { service } = setup({ ACCA_N1_ALLOWED_INEPS: "00123456" });
+    const { service } = setup();
     request
       .mockResolvedValueOnce({
         data: Array.from({ length: 20 }, () => ({

@@ -75,8 +75,6 @@ describe("environment", () => {
     },
   );
   it.each([
-    { ACCA_N1_ALLOWED_INEPS: "*" },
-    { ACCA_N1_ALLOWED_INEPS: "12345678," },
     { ACCA_N1_ALLOWED_TICKETS: "*" },
     { SIMHUB_QUERY_CACHE_TTL_MS: "0" },
     { OMADA_STATUS_MAX_AGE_MS: "0" },

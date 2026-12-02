@@ -5,6 +5,7 @@ import { createHmac, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import request from "supertest";
 import { configureApp } from "../src/config/configure-app";
+import { SimHubClient } from "../src/simhub/simhub.client";
 import { PrismaService } from "../src/database/prisma.service";
 import { AccaWebhookWorker } from "../src/webhooks/webhook.worker";
 import { accaEvent } from "./acca.fixture";
@@ -26,12 +27,23 @@ describe("Delivery HTTP contracts with real PostgreSQL", () => {
       ACCA_API_KEY: key,
       ACCA_WEBHOOK_SECRET: secret,
       SWAGGER_ENABLED: "true",
-      ACCA_N1_ALLOWED_INEPS: "",
       ACCA_N1_ALLOWED_TICKETS: "",
       RATE_LIMIT_PER_MINUTE: "2",
     });
     const { AppModule } = await import("../src/app.module");
     const module = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(SimHubClient)
+      .useValue({
+        request: jest
+          .fn()
+          .mockResolvedValue({
+            data: [],
+            total: 0,
+            page: 1,
+            limit: 20,
+            totalPages: 0,
+          }),
+      })
       .overrideProvider(AccaWebhookWorker)
       .useValue({})
       .compile();

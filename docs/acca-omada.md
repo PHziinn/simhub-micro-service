@@ -15,7 +15,7 @@ GET /api/v1/chamados/20260091481/omada
 x-api-key: <ACCA_API_KEY>
 ```
 
-Use HTTPS na URL do microserviço. A chave é a configurada em `ACCA_API_KEY`, independente das credenciais SimHub, e não deve ser enviada na URL. O ticket é o identificador externo exato, não o ID interno do chamado. A consulta aplica `ACCA_N1_ALLOWED_INEPS` e, se configurada, a restrição adicional `ACCA_N1_ALLOWED_TICKETS`. INEPs mantêm zeros iniciais.
+Use HTTPS na URL do microserviço. A chave é a configurada em `ACCA_API_KEY`, independente das credenciais SimHub, e não deve ser enviada na URL. O ticket é o identificador externo exato, não o ID interno do chamado. A consulta usa os chamados disponíveis no SimHub e, se configurada, a restrição opcional `ACCA_N1_ALLOWED_TICKETS`. Não exige cadastro prévio de INEPs. INEPs mantêm zeros iniciais.
 
 A fonte é exclusivamente `GET https://simhub-iu.gtsnet.com.br/api/v1/chamados`, com autenticação e paginação existentes. A consulta não acessa a controladora TP-Link Omada. O cache local tem TTL `SIMHUB_QUERY_CACHE_TTL_MS` (padrão 30 segundos). `Cache-Control: no-store` evita armazenamento HTTP pelo consumidor ou proxies.
 

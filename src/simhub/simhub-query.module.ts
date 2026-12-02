@@ -11,7 +11,6 @@ import { SimHubModule } from "./simhub.module";
 
 @Injectable()
 export class N1Scope {
-  private readonly schools: Set<string>;
   private readonly tickets: Set<string>;
   constructor(config: ConfigService) {
     const values = (key: string) =>
@@ -22,22 +21,13 @@ export class N1Scope {
           .map((v) => v.trim())
           .filter(Boolean),
       );
-    this.schools = values("ACCA_N1_ALLOWED_INEPS");
     this.tickets = values("ACCA_N1_ALLOWED_TICKETS");
   }
   school(inep: unknown): boolean {
-    return (
-      typeof inep === "string" && /^\d{8}$/.test(inep) && this.schools.has(inep)
-    );
-  }
-  enabled(): boolean {
-    return this.schools.size > 0;
+    return typeof inep === "string" && /^\d{8}$/.test(inep);
   }
   chamado(value: Record<string, unknown>): boolean {
-    return (
-      this.school(value.escola_inep) &&
-      (!this.tickets.size || this.tickets.has(String(value.ticket)))
-    );
+    return !this.tickets.size || this.tickets.has(String(value.ticket));
   }
 }
 

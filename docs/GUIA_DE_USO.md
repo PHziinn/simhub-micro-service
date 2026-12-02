@@ -29,7 +29,6 @@ Edite `.env` e preencha:
 | `ACCA_WEBHOOK_SECRET`   | Segredo independente para assinar o webhook       |
 | `POSTGRES_PASSWORD`     | Senha do PostgreSQL criado pelo Docker Compose    |
 | `DATABASE_URL`          | Conexão com o PostgreSQL, conforme exemplo abaixo |
-| `ACCA_N1_ALLOWED_INEPS` | INEPs autorizados, separados por vírgula          |
 | `SWAGGER_ENABLED`       | `true` para disponibilizar `/docs`                |
 
 Para gerar uma API Key, execute:
@@ -48,16 +47,15 @@ DATABASE_URL=postgresql://simhub:SENHA_CODIFICADA@postgres:5432/simhub
 
 Substitua `SENHA_CODIFICADA` pela senha de `POSTGRES_PASSWORD`, codificando caracteres reservados para URL. `postgres` é o hostname interno do contêiner; para rodar o NestJS fora do Docker, use `localhost`.
 
-Exemplo de escopo, usando INEPs fictícios:
+Configurações opcionais:
 
 ```dotenv
-ACCA_N1_ALLOWED_INEPS=00123456,12345678
 ACCA_N1_ALLOWED_TICKETS=
 SWAGGER_ENABLED=false
 RATE_LIMIT_PER_MINUTE=120
 ```
 
-Substitua pelos INEPs aprovados. Sem INEPs autorizados, a listagem retorna vazia e as consultas individuais retornam 404. `ACCA_N1_ALLOWED_TICKETS` é uma restrição adicional opcional, dentro dos INEPs permitidos.
+Os chamados vêm da API do SimHub, sem lista prévia de INEPs. `ACCA_N1_ALLOWED_TICKETS` permite restringir opcionalmente os tickets; vazio não acrescenta essa restrição. O filtro `inep` é opcional.
 
 O `.env` é exclusivo do operador. Entregue à ACCA somente a API Key, o segredo do webhook e o endereço publicado, pelos canais seguros combinados. Não entregue as credenciais internas do SimHub.
 
@@ -335,7 +333,7 @@ Para consultar o contrato sem configurar o navegador, abra [openapi.json](../ope
 | 400                          | Revise os parâmetros, campos do JSON e cabeçalhos do webhook                     |
 | 401 nas consultas            | Confira `X-API-Key` e o valor configurado no servidor                            |
 | 401 no webhook               | Confira também segredo, assinatura dos bytes originais e relógio do remetente    |
-| Lista vazia ou 404           | Confira escopo de INEPs/tickets e vínculo dos contatos com chamado autorizado    |
+| Lista vazia ou 404           | Confira os chamados disponíveis no SimHub, a restrição opcional de tickets e o vínculo dos contatos    |
 | 409 em notas                 | Preserve a chave; confira se o conteúdo mudou ou a operação requer reconciliação |
 | 413                          | Reduza o corpo: limite de 64 KiB geral e 2 MiB no webhook                        |
 | 429                          | Aguarde o tempo informado no cabeçalho `Retry-After`                             |

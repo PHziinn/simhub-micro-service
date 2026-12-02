@@ -83,7 +83,7 @@ A ordem dos responsáveis é preservada. Telefone inválido ou ambíguo retorna 
 
 `page`: inteiro de 1 a 1.000.000, padrão 1. `limit`: inteiro de 1 a 100, padrão 20. Listas vazias têm `total=0`, `totalPages=0`; página além do fim retorna `data=[]`, mantendo os totais. Chamados aceitam também `inep`, `ticket`, `analista_id` (inteiro positivo como string) e `status` (valor exato de `status_geral`). Filtros combinados por AND; texto diferencia maiúsculas de minúsculas. Parâmetros desconhecidos retornam 400.
 
-Totais incluem somente registros autorizados. INEPs permitidos são configuração administrativa; contatos exigem vínculo com chamado autorizado. Sem escopo configurado, listas retornam vazias e consultas individuais retornam 404. Não se distingue registro inexistente de registro não autorizado.
+Totais incluem os chamados disponíveis no SimHub, considerando os filtros opcionais e a restrição opcional de tickets. Não existe lista administrativa de INEPs e a ACCA pode consultar `/chamados` sem informar INEP. Contatos exigem vínculo com um chamado disponível. Registros inexistentes ou excluídos pela restrição de tickets retornam 404.
 
 A consulta percorre as páginas necessárias da origem e aplica filtros locais. Mudanças na origem durante a paginação podem impedir uma visão consistente; inconsistências detectadas geram 502, sem resposta parcial. Não há garantia de snapshot da origem. O cache por processo tem TTL padrão de 30 segundos; respostas HTTP usam `Cache-Control: no-store`.
 

@@ -19,7 +19,7 @@ As URLs públicas são configuradas por `PUBLIC_BASE_URL`; os domínios sugerido
 
 ## Execução
 
-Requer Node.js 22.13+ e PostgreSQL, ou Docker Compose. Configure `.env` com os valores privados e escopo de INEPs aprovado; sem escopo as consultas não disponibilizam dados. Não compartilhe `.env`.
+Requer Node.js 22.13+ e PostgreSQL, ou Docker Compose. Configure `.env` com os valores privados. As consultas usam os chamados disponíveis para a conta SimHub, sem cadastro prévio de INEPs. Não compartilhe `.env`.
 
 ```powershell
 Copy-Item .env.example .env

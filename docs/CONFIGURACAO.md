@@ -86,26 +86,17 @@ DATABASE_URL=postgresql://<usuario>:<senha codificada para URL>@localhost:5432/<
 
 Se a senha tiver caracteres como `@`, `:`, `/`, `#` ou `%`, codifique esses caracteres apenas no componente de senha de `DATABASE_URL`. Em `POSTGRES_PASSWORD`, mantenha a senha original.
 
-## 5. Autorizar os INEPs que a ACCA poderá consultar
+## 5. Definir uma restrição opcional de tickets
+
+A integração consulta os chamados disponíveis na API do SimHub para a conta configurada. A ACCA não precisa enviar INEP nem existe lista administrativa de INEPs.
 
 ```dotenv
-ACCA_N1_ALLOWED_INEPS=00123456,12345678
 ACCA_N1_ALLOWED_TICKETS=
 ```
 
-Os INEPs acima são fictícios. Substitua pela lista aprovada para a integração. Cada INEP tem oito dígitos; preserve os zeros iniciais.
+Vazio disponibiliza os chamados retornados pelo SimHub. Para restringir a consulta a tickets específicos, informe os tickets separados por vírgula. O parâmetro `inep` continua disponível como filtro opcional de consulta.
 
-- Lista de INEPs vazia: nenhuma escola fica disponível nas consultas.
-- Lista de tickets vazia: não adiciona restrição de ticket aos INEPs autorizados.
-- Lista de tickets preenchida: disponibiliza somente os tickets listados que também pertençam aos INEPs autorizados.
-
-Exemplo de restrição adicional:
-
-```dotenv
-ACCA_N1_ALLOWED_TICKETS=20260091481,20260091482
-```
-
-Para consultar responsáveis, deve existir vínculo com um chamado autorizado. Autorizar um INEP sozinho não cria esse vínculo.
+Os responsáveis são vinculados às escolas dos chamados disponíveis.
 
 ## 6. Configurar porta, Swagger e limites
 
@@ -172,7 +163,7 @@ Invoke-RestMethod -Uri "$baseUrl/chamados?page=1&limit=20" -Headers $headers |
     ConvertTo-Json -Depth 10
 ```
 
-Readiness deve retornar `{ "status": "ok" }`. Isso valida acesso ao banco. A consulta de chamados exercita o SimHub quando há escopo autorizado; uma lista vazia pode ser resultado legítimo dos filtros e do escopo.
+Readiness deve retornar `{ "status": "ok" }`. Isso valida acesso ao banco. A consulta de chamados exercita o SimHub para a conta configurada; uma lista vazia pode ser resultado legítimo dos filtros e do escopo.
 
 Swagger fica desabilitado por padrão. Se habilitado com `SWAGGER_ENABLED=true`, `/docs` e seus assets exigem `X-API-Key`. Para acesso pela UI no navegador, configure um cliente/proxy local que injete esse cabeçalho. Para começar sem essa configuração, use a coleção Postman entregue e as variáveis descritas no [guia de uso](GUIA_DE_USO.md#10-usar-pelo-postman).
 

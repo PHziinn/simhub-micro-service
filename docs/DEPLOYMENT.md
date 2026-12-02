@@ -24,8 +24,7 @@ docker compose -f docker-compose.yml logs -f app
 | `ACCA_WEBHOOK_SECRET`             | Segredo HMAC independente, mínimo 32 caracteres                        |
 | `SIMHUB_BASE_URL`                 | Endereço HTTPS interno da API do fornecedor                            |
 | `SIMHUB_LOGIN`, `SIMHUB_PASSWORD` | Credenciais internas exclusivas; nunca entregar à ACCA                 |
-| `ACCA_N1_ALLOWED_INEPS`           | INEPs aprovados separados por vírgula; vazio bloqueia acesso aos dados |
-| `ACCA_N1_ALLOWED_TICKETS`         | Restrição adicional opcional aos tickets, dentro dos INEPs permitidos  |
+| `ACCA_N1_ALLOWED_TICKETS`         | Restrição opcional aos tickets; vazio permite os chamados do SimHub  |
 | `PORT`                            | 3000; no Compose aplicação usa 3000 sem publicação no host             |
 | `APP_ENV`                         | `homolog` ou `production`, independente de `NODE_ENV`                  |
 | `PUBLIC_BASE_URL`                 | Origem HTTPS pública sem `/api/v1`; obrigatória no Compose             |
@@ -96,7 +95,7 @@ Os testes de integração usam PostgreSQL real e SimHub simulado. Nunca aponte p
 ## Critérios pendentes para liberação pública
 
 - Criar Tunnels e configurar domínios, DNS/TLS, Bypass cache e WAF de homologação/produção.
-- Injetar credenciais do operador, escopo N1 aprovado e segredos por canal seguro.
+- Injetar credenciais do operador, eventual restrição de tickets e segredos por canal seguro.
 - Homologar chamadas reais e confirmar autenticação/paginação do SimHub; nomes dos filtros nativos continuam sem confirmação e não são presumidos.
 - Alinhar adoção pela ACCA do GET Omada e das consultas oferecidas; o POST Omada da API ACCA é outro contrato.
 - Definir responsáveis por monitoramento, reconciliação e retenção dos dados pessoais.

@@ -4,7 +4,7 @@ Implementação e validação local concluídas. Publicação externa depende de
 
 ## Funcionalidades
 
-- Integração autenticada com SimHub, consultas limitadas ao escopo N1 aprovado e projeção de campos permitidos.
+- Integração autenticada com SimHub, consultas aos chamados disponíveis para a conta SimHub e projeção de campos permitidos.
 - Autenticação ACCA pelo cabeçalho `X-API-Key`.
 - Swagger em `/docs`, protegido pela API Key; especificação em `/openapi.json`. Alias anterior `/api/docs` preservado.
 - Consultas de chamados, chamado por ticket, responsáveis por INEP e snapshot Omada.
@@ -72,7 +72,7 @@ O daemon Docker está indisponível neste ambiente: build da imagem e execução
 ## Implantação e pendências
 
 1. Provisionar URLs públicas de homologação e produção, ainda inexistentes segundo o responsável, com DNS, TLS e proxy HTTPS.
-2. Preencher `.env` por canal seguro, incluindo credenciais internas, API Key, segredo HMAC, banco e escopo N1 aprovado. No Docker, a URL do banco usa hostname `postgres`.
+2. Preencher `.env` por canal seguro, incluindo credenciais internas, API Key, segredo HMAC, banco e eventual restrição opcional de tickets. No Docker, a URL do banco usa hostname `postgres`.
 3. Em host com daemon Docker ativo, executar `docker compose -f docker-compose.yml up --build -d`. A aplicação aguarda banco saudável e migrations concluídas.
 4. Conferir `/api/v1/health/ready` com API Key e configurar callback HTTPS na ACCA.
 5. Homologar autenticação e paginação reais do SimHub, consultas ACCA, nota e reentrega assinada. Filtros nativos do fornecedor permanecem sem confirmação; o padrão continua aplicando filtros localmente.
