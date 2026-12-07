@@ -1,0 +1,83 @@
+name: simhub-micro-service-quick
+services:
+  postgres:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_USER: simhub
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no ambiente ou .env}
+      POSTGRES_DB: simhub
+    restart: unless-stopped
+    networks: [database]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U simhub -d simhub"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  migrate:
+    build:
+      context: .
+      target: build
+    entrypoint:
+      ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"]
+    env_file: .env
+    environment:
+      CLOUDFLARE_TUNNEL_TOKEN: ""
+    networks: [database]
+    depends_on:
+      postgres:
+        condition: service_healthy
+  app:
+    build: .
+    init: true
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      APP_ENV: ${APP_ENV:-homolog}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
+      # Quick Tunnel não utiliza token.
+      CLOUDFLARE_TUNNEL_TOKEN: ""
+      PORT: 3000
+    networks: [application, database]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/v1/health/ready',{headers:{'x-api-key':process.env.ACCA_API_KEY}}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    stop_grace_period: 15s
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    command:
+      [
+        "tunnel",
+        "--no-autoupdate",
+        "--url",
+        "http://app:3000",
+      ]
+    networks: [application]
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+    stop_grace_period: 35s
+networks:
+  # Rede bridge com saída à internet para SimHub e Cloudflare (não internal).
+  application:
+    driver: bridge
+  database:
+    internal: true
+volumes:
+  postgres-data:
+

@@ -29,7 +29,17 @@ npm run db:deploy
 npm run start:dev
 ```
 
-Para Docker, use `postgres` como hostname em `DATABASE_URL`, usuário/banco `simhub` e a senha própria de `POSTGRES_PASSWORD` codificada para URL. Configure `APP_ENV=homolog` (ou `production`), `PUBLIC_BASE_URL` e o token real `CLOUDFLARE_TUNNEL_TOKEN` de um Tunnel gerenciado remotamente, seguindo [o guia Cloudflare](docs/CLOUDFLARE_TUNNEL.md). Configure a Published Application com origem **`http://app:3000`**:
+Para testar com Docker e uma URL HTTPS temporária, configure no `.env` as credenciais SimHub, `ACCA_API_KEY` e `ACCA_WEBHOOK_SECRET` (cada um com pelo menos 32 caracteres), `POSTGRES_PASSWORD` e `DATABASE_URL` com host `postgres`. `PUBLIC_BASE_URL` e `CLOUDFLARE_TUNNEL_TOKEN` podem ficar vazios:
+
+```powershell
+docker compose -f docker-compose.quick.yml config --quiet
+docker compose -f docker-compose.quick.yml up -d --build
+docker compose -f docker-compose.quick.yml logs -f cloudflared
+```
+
+Copie a URL `https://....trycloudflare.com` dos logs e acrescente `/api/v1` para acessar a API, enviando `X-API-Key`. Esse Compose usa um projeto e volume de banco próprios, sem publicar portas no host. O endereço muda ao recriar o túnel e serve somente para testes. Veja [os detalhes do Quick Tunnel](docs/CLOUDFLARE_TUNNEL.md#teste-temporário-com-docker-quick-tunnel).
+
+Para Docker com endereço fixo, use `postgres` como hostname em `DATABASE_URL`, usuário/banco `simhub` e a senha própria de `POSTGRES_PASSWORD` codificada para URL. Configure `APP_ENV=homolog` (ou `production`), `PUBLIC_BASE_URL` e o token real `CLOUDFLARE_TUNNEL_TOKEN` de um Tunnel gerenciado remotamente, seguindo [o guia Cloudflare](docs/CLOUDFLARE_TUNNEL.md). Configure a Published Application com origem **`http://app:3000`**:
 
 ```powershell
 docker compose config --quiet

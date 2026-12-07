@@ -4,6 +4,30 @@ O Compose mantém os serviços `app` (NestJS), `postgres`, `migrate` e `cloudfla
 
 Fluxo: ACCA → HTTPS Cloudflare → Tunnel com conexões de saída → `cloudflared` → HTTP `app:3000` → PostgreSQL. Nenhum serviço publica portas no host. O NestJS já escuta em `0.0.0.0:3000`. `app` e `cloudflared` compartilham a rede bridge `application`, com saída à internet; somente `app`, `migrate` e `postgres` acessam a rede `database`, marcada `internal: true`. A aplicação continua acessando o SimHub via HTTPS.
 
+## Teste temporário com Docker (Quick Tunnel)
+
+Use o arquivo independente `docker-compose.quick.yml` para obter uma URL HTTPS temporária sem conta Cloudflare, domínio ou token. Requer Docker Engine ativo e Compose v2. Ele inicia banco, migrations, API e conector; a origem interna é `http://app:3000`, sem publicar portas no host.
+
+No `.env`, preencha credenciais SimHub, `ACCA_API_KEY` e `ACCA_WEBHOOK_SECRET` (cada um com pelo menos 32 caracteres). Configure `POSTGRES_PASSWORD` e `DATABASE_URL` com host `postgres`, usuário/banco `simhub` e a mesma senha codificada para URL. `PUBLIC_BASE_URL` e `CLOUDFLARE_TUNNEL_TOKEN` podem ficar vazios nesse modo.
+
+```powershell
+docker compose -f docker-compose.quick.yml config --quiet
+docker compose -f docker-compose.quick.yml up -d --build
+docker compose -f docker-compose.quick.yml logs -f cloudflared
+```
+
+Copie dos logs a URL `https://....trycloudflare.com`. A API usa essa origem seguida de `/api/v1`; por exemplo, `/api/v1/chamados`, sempre com `X-API-Key`. O webhook usa `/api/v1/webhooks/acca` e mantém a exigência de assinatura. Sair dos logs com Ctrl+C mantém os containers em execução.
+
+O projeto Compose `simhub-micro-service-quick` possui seu próprio volume PostgreSQL. Para parar os serviços, preservando o banco:
+
+```powershell
+docker compose -f docker-compose.quick.yml down
+```
+
+O endereço muda quando um novo túnel é criado; atualize os consumidores que o utilizam. Caso preencha `PUBLIC_BASE_URL` para identificar o endereço nos contratos gerados, use a origem recebida e recrie somente a API com `docker compose -f docker-compose.quick.yml up -d --no-deps app`, preservando o conector.
+
+Quick Tunnels servem para testes e desenvolvimento, sem garantia de disponibilidade. Para endereço estável, siga a configuração com token nas seções seguintes. [Documentação oficial de Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
+
 ## Preparar os ambientes
 
 Requer Docker Engine ativo, Docker Compose v2 atualizado (com secrets provenientes de variáveis de ambiente), conta Cloudflare e zona DNS sob gestão da conta. Nenhum recurso Cloudflare é criado por este repositório.
