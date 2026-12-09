@@ -26,6 +26,7 @@ const noteCreate = jest.fn().mockResolvedValue({ id: "operation-1" });
 const noteFind = jest.fn();
 const noteUpdate = jest.fn().mockResolvedValue({});
 const upstream = jest.fn();
+const assertAvailable = jest.fn();
 
 describe("Real Nest HTTP stack (external dependencies replaced)", () => {
   let app: INestApplication;
@@ -67,7 +68,7 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
         },
       })
       .overrideProvider(SimHubClient)
-      .useValue({ request: upstream })
+      .useValue({ request: upstream, assertAvailable })
       .overrideProvider(AccaWebhookWorker)
       .useValue({})
       .overrideProvider(RateLimitGuard)
@@ -84,6 +85,7 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     upstream.mockReset();
+    assertAvailable.mockReset();
     app.get(QueryCache).clear();
   });
 
@@ -108,6 +110,115 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
 
   it("requires API key before consulting SimHub", async () => {
     await request(app.getHttpServer()).get("/api/v1/chamados").expect(401);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it("serves the local copy during an upstream outage and rejects expired snapshots", async () => {
+    upstream.mockResolvedValueOnce(
+      paged([{ ticket: "A", status_eace: "Em_analise" }]),
+    );
+    await request(app.getHttpServer())
+      .get("/api/v1/chamados")
+      .set("x-api-key", key)
+      .expect(200);
+    upstream.mockRejectedValue(
+      new ServiceUnavailableException({ retryAfter: 30 }),
+    );
+    assertAvailable.mockImplementation(() => {
+      throw new ServiceUnavailableException();
+    });
+    const initialTime = Date.now();
+    const clock = jest.spyOn(Date, "now").mockReturnValue(initialTime + 60001);
+    try {
+      await app.get(QueryCache).tick();
+      await request(app.getHttpServer())
+        .get("/api/v1/chamados?ticket=A")
+        .set("x-api-key", key)
+        .expect(200);
+      await request(app.getHttpServer())
+        .get("/api/v1/chamados/A")
+        .set("x-api-key", key)
+        .expect(200);
+      await request(app.getHttpServer())
+        .get("/api/v1/health/ready")
+        .set("x-api-key", key)
+        .expect(200);
+      expect(upstream).toHaveBeenCalledTimes(2);
+      clock.mockReturnValue(initialTime + 300001);
+      await request(app.getHttpServer())
+        .get("/api/v1/health/ready")
+        .set("x-api-key", key)
+        .expect(503);
+      await request(app.getHttpServer())
+        .get("/api/v1/chamados")
+        .set("x-api-key", key)
+        .expect(503);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("serves bursts across filters, tickets, Omada and contacts from two shared copies", async () => {
+    upstream
+      .mockResolvedValueOnce(
+        paged([
+          { ticket: "A", escola_inep: "00123456", status_eace: "Em_analise" },
+        ]),
+      )
+      .mockResolvedValueOnce(paged([{ inep: "00123456", pessoas: [] }]));
+    await request(app.getHttpServer())
+      .get("/api/v1/chamados")
+      .set("x-api-key", key)
+      .expect(200);
+    await request(app.getHttpServer())
+      .get("/api/v1/contatos")
+      .set("x-api-key", key)
+      .expect(200);
+    upstream.mockRejectedValue(new BadGatewayException());
+    const paths = [
+      "chamados?ticket=A",
+      "chamados?inep=00123456",
+      "chamados?status=Aberto",
+      "chamados/A",
+      "chamados/A/omada",
+      "contatos?page=2",
+      "contatos/00123456",
+    ];
+    await Promise.all(
+      Array.from({ length: 40 }, (_, i) =>
+        request(app.getHttpServer())
+          .get("/api/v1/" + paths[i % paths.length])
+          .set("x-api-key", key)
+          .expect(200),
+      ),
+    );
+    expect(upstream).toHaveBeenCalledTimes(2);
+    const clock = jest.spyOn(Date, "now").mockReturnValue(Date.now() + 60001);
+    try {
+      upstream.mockResolvedValue(paged([]));
+      await app.get(QueryCache).tick();
+      await request(app.getHttpServer())
+        .get("/api/v1/contatos/00123456")
+        .set("x-api-key", key)
+        .expect(404);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("reports upstream cooldown in readiness while liveness stays healthy", async () => {
+    assertAvailable.mockImplementation(() => {
+      throw new ServiceUnavailableException({ retryAfter: 27 });
+    });
+    await request(app.getHttpServer())
+      .get("/api/v1/health/ready")
+      .set("x-api-key", key)
+      .expect("Retry-After", "27")
+      .expect(503);
+    await request(app.getHttpServer())
+      .get("/api/v1/health/live")
+      .set("x-api-key", key)
+      .expect(200);
     expect(upstream).not.toHaveBeenCalled();
   });
 
@@ -348,18 +459,18 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
     new BadGatewayException("private"),
     new ServiceUnavailableException("private"),
   ])(
-    "does not classify SimHub failure %s as OFFLINE or cache the error",
+    "does not classify SimHub failure %s as OFFLINE and backs off before retrying",
     async (error) => {
       upstream.mockRejectedValue(error);
       for (let attempt = 0; attempt < 2; attempt++) {
         const result = await request(app.getHttpServer())
           .get("/api/v1/chamados/T-21/omada")
           .set("x-api-key", key)
-          .expect(error.getStatus());
+          .expect(attempt === 0 ? error.getStatus() : 503);
         expect(result.body.equipment_status).toBeUndefined();
         expect(JSON.stringify(result.body)).not.toContain("private");
       }
-      expect(upstream).toHaveBeenCalledTimes(2);
+      expect(upstream).toHaveBeenCalledTimes(1);
     },
   );
 
@@ -624,7 +735,7 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
     expect(upstream).toHaveBeenCalledTimes(1);
   });
 
-  it("caches successful results and keeps filters and page keys isolated", async () => {
+  it("shares one snapshot across pages and applies filters locally", async () => {
     upstream.mockResolvedValue(
       paged([{ ticket: "A", escola_inep: "00123456" }]),
     );
@@ -634,18 +745,20 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
         .set("x-api-key", key)
         .expect(200);
     expect(upstream).toHaveBeenCalledTimes(1);
-    await request(app.getHttpServer())
+    const secondPage = await request(app.getHttpServer())
       .get("/api/v1/chamados?page=2")
       .set("x-api-key", key)
       .expect(200);
+    expect(secondPage.body).toMatchObject({ page: 2, data: [] });
+    expect(upstream).toHaveBeenCalledTimes(1);
     await request(app.getHttpServer())
       .get("/api/v1/chamados?ticket=B")
       .set("x-api-key", key)
       .expect(200);
-    expect(upstream).toHaveBeenCalledTimes(3);
+    expect(upstream).toHaveBeenCalledTimes(1);
   });
 
-  it("does not cache failed scans or return partial results", async () => {
+  it("does not publish partial scans and accepts a complete scan after reset", async () => {
     upstream
       .mockResolvedValueOnce(
         paged(
@@ -664,6 +777,12 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
       .expect(500);
     expect(result.body.data).toBeUndefined();
     expect(JSON.stringify(result.body)).not.toContain("private");
+    await request(app.getHttpServer())
+      .get("/api/v1/chamados")
+      .set("x-api-key", key)
+      .expect(503);
+    expect(upstream).toHaveBeenCalledTimes(2);
+    app.get(QueryCache).clear();
     upstream.mockResolvedValueOnce(paged([]));
     await request(app.getHttpServer())
       .get("/api/v1/chamados")

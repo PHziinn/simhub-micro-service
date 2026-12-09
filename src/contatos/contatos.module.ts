@@ -36,7 +36,7 @@ export class ContatosService {
     private readonly cache: QueryCache,
     private readonly chamados: ChamadosService,
   ) {}
-  private projection(value: Record<string, unknown>) {
+  private projection(value: Record<string, unknown>): Record<string, unknown> {
     if (!Array.isArray(value.pessoas) || value.pessoas.length > 1000)
       throw new BadGatewayException();
     return {
@@ -58,11 +58,10 @@ export class ContatosService {
       }),
     };
   }
-  list(query: PaginationDto) {
-    return this.cache.get(`contatos:${query.page}:${query.limit}`, async () => {
+  private snapshot() {
+    return this.cache.snapshot("contatos", async () => {
       const schools = new Set(await this.chamados.authorizedSchools());
-      const data: ReturnType<ContatosService["projection"]>[] = [];
-      let total = 0;
+      const data: Record<string, unknown>[] = [];
       if (schools.size) {
         for await (const value of this.pages.read("agenda-contatos")) {
           if (
@@ -70,33 +69,42 @@ export class ContatosService {
             !schools.has(value.inep as string)
           )
             continue;
-          if (
-            total >= (query.page - 1) * query.limit &&
-            data.length < query.limit
-          )
-            data.push(this.projection(value));
-          total++;
+          data.push(this.projection(value));
         }
       }
-      return {
-        data,
-        total,
-        page: query.page,
-        limit: query.limit,
-        totalPages: Math.ceil(total / query.limit),
-      };
+      return data;
     });
   }
-  byInep(inep: string) {
+  private async authorizedSnapshot() {
+    // Reapply the current school relation even when the contact copy is older.
+    const schools = new Set(await this.chamados.authorizedSchools());
+    if (!schools.size) return [];
+    return (await this.snapshot()).filter((value) =>
+      schools.has(String(value.inep)),
+    );
+  }
+  async list(query: PaginationDto) {
+    const data = await this.authorizedSnapshot();
+    return {
+      data: data.slice(
+        (query.page - 1) * query.limit,
+        query.page * query.limit,
+      ),
+      total: data.length,
+      page: query.page,
+      limit: query.limit,
+      totalPages: Math.ceil(data.length / query.limit),
+    };
+  }
+  async byInep(inep: string) {
     if (!this.scope.school(inep)) throw new NotFoundException();
-    return this.cache.get(`contato:${inep}`, async () => {
-      if (!(await this.chamados.authorizedSchools()).includes(inep))
-        throw new NotFoundException();
-      for await (const value of this.pages.read("agenda-contatos")) {
-        if (value.inep === inep) return this.projection(value);
-      }
+    if (!(await this.chamados.authorizedSchools()).includes(inep))
       throw new NotFoundException();
-    });
+    const value = (await this.authorizedSnapshot()).find(
+      (value) => value.inep === inep,
+    );
+    if (!value) throw new NotFoundException();
+    return value;
   }
 }
 

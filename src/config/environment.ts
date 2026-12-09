@@ -78,6 +78,8 @@ export function validateEnvironment(env: Record<string, unknown>) {
     ["HTTP_TIMEOUT_MS", 10000, 60000],
     ["SIMHUB_SESSION_TTL_MS", 900000, 86400000],
     ["SIMHUB_QUERY_CACHE_TTL_MS", 30000, 300000],
+    ["SIMHUB_SNAPSHOT_REFRESH_MS", 60000, 3600000],
+    ["SIMHUB_SNAPSHOT_MAX_AGE_MS", 300000, 86400000],
     ["OMADA_STATUS_MAX_AGE_MS", 300000, 86400000],
     ["SIMHUB_CACHE_MAX_ENTRIES", 200, 2000],
     ["SIMHUB_MAX_QUERY_PAGES", 1000, 10000],
@@ -87,6 +89,13 @@ export function validateEnvironment(env: Record<string, unknown>) {
       throw new Error(`Configuração inválida: ${key}`);
     result[key] = value;
   }
+  if (
+    Number(result.SIMHUB_SNAPSHOT_MAX_AGE_MS) <=
+    Number(result.SIMHUB_SNAPSHOT_REFRESH_MS)
+  )
+    throw new Error(
+      "Configuração inválida: SIMHUB_SNAPSHOT_MAX_AGE_MS deve superar SIMHUB_SNAPSHOT_REFRESH_MS",
+    );
   if (
     env.SWAGGER_ENABLED !== undefined &&
     !["true", "false"].includes(String(env.SWAGGER_ENABLED))

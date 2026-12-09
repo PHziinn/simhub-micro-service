@@ -14,17 +14,17 @@ Swagger: `/docs`, no mesmo host, com `SWAGGER_ENABLED=true`. Contrato completo: 
 
 ## Endpoints
 
-| Método | Caminho relativo à base    | Resposta de sucesso                            |
-| ------ | -------------------------- | ---------------------------------------------- |
-| GET    | `/chamados`                | 200, lista paginada autorizada                 |
-| GET    | `/chamados/{ticket}`       | 200, chamado por ticket exato                  |
-| GET    | `/contatos`                | 200, lista paginada de responsáveis            |
-| GET    | `/contatos/{inep}`         | 200, responsáveis por INEP                     |
-| GET    | `/chamados/{ticket}/omada` | 200, snapshot Omada                            |
-| POST   | `/chamados/{ticket}/notas` | 201, recibo idempotente                        |
-| POST   | `/webhooks/acca`           | 200, persistência durável do retorno           |
-| GET    | `/health/live`             | 200, processo ativo                            |
-| GET    | `/health/ready`            | 200, PostgreSQL disponível; 503 caso contrário |
+| Método | Caminho relativo à base    | Resposta de sucesso                                        |
+| ------ | -------------------------- | ---------------------------------------------------------- |
+| GET    | `/chamados`                | 200, lista paginada autorizada                             |
+| GET    | `/chamados/{ticket}`       | 200, chamado por ticket exato                              |
+| GET    | `/contatos`                | 200, lista paginada de responsáveis                        |
+| GET    | `/contatos/{inep}`         | 200, responsáveis por INEP                                 |
+| GET    | `/chamados/{ticket}/omada` | 200, snapshot Omada                                        |
+| POST   | `/chamados/{ticket}/notas` | 201, recibo idempotente                                    |
+| POST   | `/webhooks/acca`           | 200, persistência durável do retorno                       |
+| GET    | `/health/live`             | 200, processo ativo                                        |
+| GET    | `/health/ready`            | 200, banco e cópias locais utilizáveis; 503 caso contrário |
 
 Não há criação, edição ou encerramento próprio de chamados. O webhook registra uma nota técnica no SimHub; `normalizado` não fecha automaticamente o chamado.
 
@@ -86,7 +86,9 @@ A ordem dos responsáveis é preservada. Telefone inválido ou ambíguo retorna 
 
 A listagem `GET /chamados` retorna somente registros com `status_eace` exatamente igual a `Em_analise`. O filtro é aplicado antes da paginação; os totais consideram apenas esses registros, os filtros opcionais e a restrição opcional de tickets. Não existe lista administrativa de INEPs e a ACCA pode consultar `/chamados` sem informar INEP. Contatos exigem vínculo com um chamado disponível. Registros inexistentes ou excluídos pela restrição de tickets retornam 404.
 
-A consulta percorre as páginas necessárias da origem e aplica filtros locais. Mudanças na origem durante a paginação podem impedir uma visão consistente; inconsistências detectadas geram 502, sem resposta parcial. Não há garantia de snapshot da origem. O cache por processo tem TTL padrão de 30 segundos; respostas HTTP usam `Cache-Control: no-store`.
+A primeira consulta carrega uma cópia local completa do recurso, percorrendo as páginas da origem. Filtros e paginação usam essa cópia; consultas por ticket e snapshot Omada compartilham os chamados, e consultas por INEP compartilham os contatos. A renovação acontece em segundo plano a cada minuto, por padrão, sem depender das consultas dos consumidores. Somente uma varredura completa e validada substitui a cópia anterior; não há garantia de snapshot transacional na origem.
+
+Se a renovação falhar, a API continua respondendo com a última cópia por até cinco minutos contados desde a última sincronização completa. Após essa idade, responde 503 até sincronizar novamente. O estado Omada continua calculando a idade original de `sincronizado_em`, inclusive ao servir a cópia local. Respostas HTTP usam `Cache-Control: no-store`. Inclusões de notas continuam sendo enviadas ao SimHub e podem ser afetadas pela quota da origem; consultas em memória continuam sujeitas ao limite local de 120 requisições/minuto.
 
 ## Omada
 
@@ -155,16 +157,16 @@ As respostas de negócio incluem `X-RateLimit-Limit` e `X-RateLimit-Remaining`. 
 }
 ```
 
-| HTTP | Significado                                                                 |
-| ---- | --------------------------------------------------------------------------- |
-| 400  | Parâmetros, JSON, payload ou cabeçalhos do evento inválidos                 |
-| 401  | API Key ausente/incorreta ou assinatura/timestamp inválidos                 |
-| 404  | Registro inexistente ou fora do escopo autorizado                           |
-| 409  | Chave/evento reutilizado com conteúdo diferente ou nota pendente/incerta    |
-| 413  | Corpo acima de 64 KiB na API ou 2 MiB no webhook                            |
-| 429  | Rate limit excedido; aguardar Retry-After                                   |
-| 500  | Falha interna sanitizada; informar requestId ao suporte                     |
-| 502  | Falha, timeout ou resposta inválida do SimHub                               |
-| 503  | Autenticação, persistência ou capacidade indisponível; aguardar Retry-After |
+| HTTP | Significado                                                                               |
+| ---- | ----------------------------------------------------------------------------------------- |
+| 400  | Parâmetros, JSON, payload ou cabeçalhos do evento inválidos                               |
+| 401  | API Key ausente/incorreta ou assinatura/timestamp inválidos                               |
+| 404  | Registro inexistente ou fora do escopo autorizado                                         |
+| 409  | Chave/evento reutilizado com conteúdo diferente ou nota pendente/incerta                  |
+| 413  | Corpo acima de 64 KiB na API ou 2 MiB no webhook                                          |
+| 429  | Rate limit excedido; aguardar Retry-After                                                 |
+| 500  | Falha interna sanitizada; informar requestId ao suporte                                   |
+| 502  | Falha, timeout ou resposta inválida do SimHub                                             |
+| 503  | Autenticação, persistência, capacidade ou quota SimHub indisponível; aguardar Retry-After |
 
 Erros 4xx usam mensagem genérica `Requisição rejeitada`; 5xx usam `Serviço temporariamente indisponível`. Não são expostos payloads, cabeçalhos, cookies, tokens ou exceções internas. Não interprete falha de consulta como escola offline.

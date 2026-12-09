@@ -44,7 +44,7 @@ export class ChamadosService {
     private readonly cache: QueryCache,
     private readonly config: ConfigService,
   ) {}
-  private projection(value: Record<string, unknown>) {
+  private projection(value: Record<string, unknown>): Record<string, unknown> {
     return {
       ...project(value, [
         "id",
@@ -81,74 +81,45 @@ export class ChamadosService {
       (query.status === undefined || value.status_geral === query.status)
     );
   }
-  private upstreamFilters(query: ChamadosQueryDto) {
-    // Empty by default: forwarding guessed filters can silently broaden upstream queries.
-    const mapping = JSON.parse(
-      this.config.get<string>("SIMHUB_CHAMADOS_FILTER_MAP", "{}"),
-    ) as Record<string, string>;
-    const result: Record<string, string> = {};
-    for (const key of ["inep", "analista_id", "ticket", "status"] as const) {
-      if (mapping[key] && query[key] !== undefined)
-        result[mapping[key]] = query[key];
-    }
-    return result;
-  }
-  list(query: ChamadosQueryDto) {
-    const filters = {
-      inep: query.inep,
-      analista_id: query.analista_id,
-      ticket: query.ticket,
-      status: query.status,
-    };
-    return this.cache.get(
-      `chamados:${JSON.stringify([query.page, query.limit, filters])}`,
-      async () => {
-        const data: ReturnType<ChamadosService["projection"]>[] = [];
-        let total = 0;
-        for await (const value of this.pages.read(
-          "chamados",
-          this.upstreamFilters(query),
-        )) {
-          if (value.status_eace !== "Em_analise" || !this.matches(value, query))
-            continue;
-          if (
-            total >= (query.page - 1) * query.limit &&
-            data.length < query.limit
-          )
-            data.push(this.projection(value));
-          total++;
-        }
-        return {
-          data,
-          total,
-          page: query.page,
-          limit: query.limit,
-          totalPages: Math.ceil(total / query.limit),
-        };
-      },
-    );
-  }
-  byTicket(ticket: string) {
-    return this.cache.get(`chamado:${ticket}`, async () => {
-      const query = Object.assign(new ChamadosQueryDto(), { ticket });
-      for await (const value of this.pages.read(
-        "chamados",
-        this.upstreamFilters(query),
-      )) {
-        if (this.matches(value, query)) return this.projection(value);
-      }
-      throw new NotFoundException();
-    });
-  }
-  authorizedSchools(): Promise<string[]> {
-    return this.cache.get("chamados:authorized-schools", async () => {
-      const schools = new Set<string>();
+  private snapshot() {
+    return this.cache.snapshot("chamados", async () => {
+      const data: Record<string, unknown>[] = [];
       for await (const value of this.pages.read("chamados")) {
-        if (this.scope.chamado(value) && this.scope.school(value.escola_inep))
-          schools.add(value.escola_inep as string);
+        if (this.scope.chamado(value)) data.push(this.projection(value));
       }
-      return [...schools];
+      return data;
     });
+  }
+  async list(query: ChamadosQueryDto) {
+    const matches = (await this.snapshot()).filter(
+      (value) =>
+        value.status_eace === "Em_analise" && this.matches(value, query),
+    );
+    return {
+      data: matches.slice(
+        (query.page - 1) * query.limit,
+        query.page * query.limit,
+      ),
+      total: matches.length,
+      page: query.page,
+      limit: query.limit,
+      totalPages: Math.ceil(matches.length / query.limit),
+    };
+  }
+  async byTicket(ticket: string) {
+    const value = (await this.snapshot()).find(
+      (value) => String(value.ticket) === ticket,
+    );
+    if (!value) throw new NotFoundException();
+    return value;
+  }
+  async authorizedSchools(): Promise<string[]> {
+    const schools = new Set<string>();
+    for (const value of await this.snapshot()) {
+      if (this.scope.school(value.escola_inep))
+        schools.add(value.escola_inep as string);
+    }
+    return [...schools];
   }
   async omadaStatus(ticket: string) {
     const chamado = await this.byTicket(ticket);

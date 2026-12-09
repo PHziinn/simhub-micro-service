@@ -16,28 +16,30 @@ docker compose -f docker-compose.yml logs -f app
 
 `docker-compose.yml` é a configuração canônica, permitindo também `docker compose up`. No `.env` de Docker, `DATABASE_URL` deve usar hostname `postgres`, usuário/banco `simhub` e a senha de `POSTGRES_PASSWORD`, codificada para URL. Na execução local use `localhost`. O `.env.example` contém apenas valores de desenvolvimento e campos vazios; gere senhas e segredos próprios antes da publicação.
 
-| Variável                          | Regra/padrão                                                           |
-| --------------------------------- | ---------------------------------------------------------------------- |
-| `DATABASE_URL`                    | Conexão PostgreSQL, obrigatória                                        |
-| `POSTGRES_PASSWORD`               | Senha do banco criado pelo Compose                                     |
-| `ACCA_API_KEY`                    | Aleatória, mínimo 32 caracteres; entregar à ACCA por canal seguro      |
-| `ACCA_WEBHOOK_SECRET`             | Segredo HMAC independente, mínimo 32 caracteres                        |
-| `SIMHUB_BASE_URL`                 | Endereço HTTPS interno da API do fornecedor                            |
-| `SIMHUB_LOGIN`, `SIMHUB_PASSWORD` | Credenciais internas exclusivas; nunca entregar à ACCA                 |
+| Variável                          | Regra/padrão                                                         |
+| --------------------------------- | -------------------------------------------------------------------- |
+| `DATABASE_URL`                    | Conexão PostgreSQL, obrigatória                                      |
+| `POSTGRES_PASSWORD`               | Senha do banco criado pelo Compose                                   |
+| `ACCA_API_KEY`                    | Aleatória, mínimo 32 caracteres; entregar à ACCA por canal seguro    |
+| `ACCA_WEBHOOK_SECRET`             | Segredo HMAC independente, mínimo 32 caracteres                      |
+| `SIMHUB_BASE_URL`                 | Endereço HTTPS interno da API do fornecedor                          |
+| `SIMHUB_LOGIN`, `SIMHUB_PASSWORD` | Credenciais internas exclusivas; nunca entregar à ACCA               |
 | `ACCA_N1_ALLOWED_TICKETS`         | Restrição opcional aos tickets; vazio permite os chamados do SimHub  |
-| `PORT`                            | 3000; no Compose aplicação usa 3000 sem publicação no host             |
-| `APP_ENV`                         | `homolog` ou `production`, independente de `NODE_ENV`                  |
-| `PUBLIC_BASE_URL`                 | Origem HTTPS pública sem `/api/v1`; obrigatória no Compose             |
-| `CLOUDFLARE_TUNNEL_TOKEN`         | Token privado do Tunnel, montado como secret somente no conector       |
-| `SWAGGER_ENABLED`                 | `false`; se habilitado, `/docs` permanece protegido pela API Key       |
-| `RATE_LIMIT_PER_MINUTE`           | 120 por quota; inteiro de 1 a 10.000                                   |
-| `HTTP_TIMEOUT_MS`                 | 10.000; máximo 60.000                                                  |
-| `SIMHUB_SESSION_TTL_MS`           | 900.000; máximo 86.400.000                                             |
-| `SIMHUB_QUERY_CACHE_TTL_MS`       | 30.000; máximo 300.000                                                 |
-| `OMADA_STATUS_MAX_AGE_MS`         | 300.000; máximo 86.400.000                                             |
-| `SIMHUB_CACHE_MAX_ENTRIES`        | 200; máximo 2.000                                                      |
-| `SIMHUB_MAX_QUERY_PAGES`          | 1.000; máximo 10.000                                                   |
-| `SIMHUB_CHAMADOS_FILTER_MAP`      | `{}`; só configurar nomes/semânticas confirmados pelo fornecedor       |
+| `PORT`                            | 3000; no Compose aplicação usa 3000 sem publicação no host           |
+| `APP_ENV`                         | `homolog` ou `production`, independente de `NODE_ENV`                |
+| `PUBLIC_BASE_URL`                 | Origem HTTPS pública sem `/api/v1`; obrigatória no Compose           |
+| `CLOUDFLARE_TUNNEL_TOKEN`         | Token privado do Tunnel, montado como secret somente no conector     |
+| `SWAGGER_ENABLED`                 | `false`; se habilitado, `/docs` permanece protegido pela API Key     |
+| `RATE_LIMIT_PER_MINUTE`           | 120 por quota; inteiro de 1 a 10.000                                 |
+| `HTTP_TIMEOUT_MS`                 | 10.000; máximo 60.000                                                |
+| `SIMHUB_SESSION_TTL_MS`           | 900.000; máximo 86.400.000                                           |
+| `SIMHUB_QUERY_CACHE_TTL_MS`       | 30.000; máximo 300.000                                               |
+| `SIMHUB_SNAPSHOT_REFRESH_MS`      | 60.000; máximo 3.600.000; intervalo após cada sincronização completa |
+| `SIMHUB_SNAPSHOT_MAX_AGE_MS`      | 300.000; máximo 86.400.000; deve superar o intervalo de renovação    |
+| `OMADA_STATUS_MAX_AGE_MS`         | 300.000; máximo 86.400.000                                           |
+| `SIMHUB_CACHE_MAX_ENTRIES`        | 200; máximo 2.000                                                    |
+| `SIMHUB_MAX_QUERY_PAGES`          | 1.000; máximo 10.000                                                 |
+| `SIMHUB_CHAMADOS_FILTER_MAP`      | Legado, aceito mas não usado nas cópias locais; filtros são locais   |
 
 Todos os valores numéricos acima devem ser inteiros positivos. Alterações no ambiente exigem recriar/reiniciar a aplicação. Não há credencial interna do SimHub em exemplos públicos.
 
@@ -61,7 +63,15 @@ curl -H "X-API-Key: $ACCA_API_KEY" "$PUBLIC_BASE_URL/api/v1/health"
 curl -H "X-API-Key: $ACCA_API_KEY" "$PUBLIC_BASE_URL/api/v1/health/ready"
 ```
 
-Readiness testa somente PostgreSQL; não autentica nem consulta SimHub. Health exige API Key e não consome rate limit. Swagger fica desabilitado por padrão; habilite somente quando necessário, mantendo API Key.
+Readiness testa PostgreSQL e a idade das cópias locais já solicitadas. Uma cópia utilizável mantém readiness em 200 mesmo durante uma pausa do SimHub; uma cópia ausente/em carregamento ou vencida retorna 503. Antes da primeira consulta, verifica somente o banco e a ausência de pausa conhecida na origem. A verificação é passiva: não consulta o SimHub e não garante disponibilidade antes da primeira carga real. `/health` e `/health/live` verificam somente o processo. Health exige API Key e não consome rate limit. Swagger fica desabilitado por padrão; habilite somente quando necessário, mantendo API Key.
+
+Um 429 do SimHub pausa novas chamadas na mesma instância pelo `Retry-After` da origem (segundos ou data HTTP, entre 1 e 300 segundos; padrão de 60 segundos se ausente/inválido). Consultas usam a última cópia utilizável e continuam respondendo; cargas sem cópia válida e escritas afetadas respondem 503. Essa pausa é local ao processo; outras réplicas ou integrações podem consumir a quota da mesma conta.
+
+Existem duas cópias em memória, de chamados e contatos, carregadas sob demanda na primeira consulta e depois renovadas em segundo plano. Todos os filtros, páginas, tickets, INEPs e Omada reutilizam essas cópias, sem criar entradas por consulta. A renovação de recursos ocorre em sequência, com uma carga em andamento por recurso, substituição atômica após validação completa e recuo exponencial após falhas (até cinco minutos). A API serve cópias de até `SIMHUB_SNAPSHOT_MAX_AGE_MS` desde a última carga completa; dados mais antigos retornam 503. Uma nota enviada com sucesso invalida as cópias, exigindo nova carga na consulta seguinte.
+
+A memória cresce com o total de registros projetados e autorizados, limitada pelo máximo de páginas da origem; durante a renovação coexistem a cópia anterior e a nova. Não são retidos campos privados da resposta bruta. As cópias não sobrevivem a reinícios. Monitore `simhub_snapshot_refreshed` e `simhub_snapshot_refresh_failed`, com recurso e timestamp dos logs. A renovação ainda pode receber 429 se a própria varredura ou outros consumidores excederem a quota; ajuste o intervalo conforme o limite confirmado do fornecedor. O limite local da API permanece independente.
+
+Diagnóstico de 502 intermitente: correlacione `requestId` com `simhub_request_failed` nos logs da aplicação. `status: 429` nesse evento indica quota da origem, enquanto o limitador local responde 429 com `X-RateLimit-*`. Confira `RestartCount`, `OOMKilled` e `StartedAt` do contêiner para investigar reinícios. Teste a mesma leitura dentro do contêiner para separar falha da aplicação de falha no túnel.
 
 ## Atualização e recuperação
 

@@ -1,7 +1,10 @@
 import {
   BadGatewayException,
   Injectable,
+  Logger,
   Module,
+  OnApplicationBootstrap,
+  OnModuleDestroy,
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
@@ -31,17 +34,137 @@ export class N1Scope {
   }
 }
 
+interface Snapshot {
+  loader: () => Promise<unknown>;
+  value?: unknown;
+  updatedAt?: number;
+  nextRefreshAt: number;
+  pending?: Promise<void>;
+  failures: number;
+}
+
 // Only projected, authorized results are retained. No raw upstream page is cached.
 @Injectable()
-export class QueryCache {
+export class QueryCache implements OnApplicationBootstrap, OnModuleDestroy {
+  private readonly logger = new Logger(QueryCache.name);
+  private readonly snapshots = new Map<"chamados" | "contatos", Snapshot>();
+  private timer?: NodeJS.Timeout;
+  private refreshing?: Promise<void>;
+  private stopping = false;
   private readonly entries = new Map<
     string,
     { expires: number; value: unknown }
   >();
   private readonly pending = new Map<string, Promise<unknown>>();
   constructor(private readonly config: ConfigService) {}
+  onApplicationBootstrap() {
+    this.timer = setInterval(() => void this.tick(), 1000);
+    this.timer.unref();
+  }
+  async onModuleDestroy() {
+    this.stopping = true;
+    clearInterval(this.timer);
+    await Promise.allSettled([
+      ...(this.refreshing ? [this.refreshing] : []),
+      ...[...this.snapshots.values()].flatMap((entry) =>
+        entry.pending ? [entry.pending] : [],
+      ),
+    ]);
+  }
+  private usable(entry: Snapshot) {
+    return (
+      entry.updatedAt !== undefined &&
+      Date.now() - entry.updatedAt <
+        this.config.get<number>("SIMHUB_SNAPSHOT_MAX_AGE_MS", 300000)
+    );
+  }
+  // Passive readiness: data can remain usable while the upstream is throttling.
+  hasUsableSnapshots() {
+    if (!this.snapshots.size) return false;
+    for (const entry of this.snapshots.values()) {
+      if (!this.usable(entry)) throw new ServiceUnavailableException();
+    }
+    return true;
+  }
+  async snapshot<T>(
+    key: "chamados" | "contatos",
+    loader: () => Promise<T>,
+  ): Promise<T> {
+    let entry = this.snapshots.get(key);
+    if (!entry) {
+      entry = { loader, nextRefreshAt: 0, failures: 0 };
+      this.snapshots.set(key, entry);
+    }
+    // Reads never initiate a refresh while the local copy is usable.
+    if (this.usable(entry)) return structuredClone(entry.value) as T;
+    if (!entry.pending && Date.now() < entry.nextRefreshAt)
+      throw new ServiceUnavailableException();
+    try {
+      await this.refresh(key, entry);
+    } catch (error) {
+      if (entry.updatedAt !== undefined)
+        throw new ServiceUnavailableException();
+      throw error;
+    }
+    if (!this.usable(entry)) throw new ServiceUnavailableException();
+    return structuredClone(entry.value) as T;
+  }
+  private refresh(
+    key: "chamados" | "contatos",
+    entry: Snapshot,
+  ): Promise<void> {
+    if (entry.pending) return entry.pending;
+    const interval = this.config.get<number>(
+      "SIMHUB_SNAPSHOT_REFRESH_MS",
+      60000,
+    );
+    const task = Promise.resolve()
+      .then(entry.loader)
+      .then((value) => {
+        // A complete, validated scan replaces the previous copy atomically.
+        entry.value = structuredClone(value);
+        entry.updatedAt = Date.now();
+        entry.failures = 0;
+        entry.nextRefreshAt = Date.now() + interval;
+        this.logger.log({ event: "simhub_snapshot_refreshed", resource: key });
+      })
+      .catch((error: unknown) => {
+        entry.failures++;
+        entry.nextRefreshAt =
+          Date.now() +
+          Math.min(300000, interval * 2 ** Math.min(entry.failures - 1, 8));
+        this.logger.warn({
+          event: "simhub_snapshot_refresh_failed",
+          resource: key,
+        });
+        throw error;
+      })
+      .finally(() => {
+        entry.pending = undefined;
+      });
+    entry.pending = task;
+    return task;
+  }
+  async tick() {
+    if (this.stopping || this.refreshing) return;
+    this.refreshing = (async () => {
+      // Serialize resource refreshes to avoid a burst against the upstream quota.
+      for (const [key, entry] of this.snapshots) {
+        if (this.stopping) return;
+        if (Date.now() >= entry.nextRefreshAt) {
+          await this.refresh(key, entry).catch(() => undefined);
+        }
+      }
+    })();
+    try {
+      await this.refreshing;
+    } finally {
+      this.refreshing = undefined;
+    }
+  }
   clear() {
     this.entries.clear();
+    this.snapshots.clear();
   }
   async get<T>(key: string, loader: () => Promise<T>): Promise<T> {
     const entry = this.entries.get(key);

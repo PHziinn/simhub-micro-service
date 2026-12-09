@@ -15,6 +15,8 @@ describe("environment", () => {
       SIMHUB_BASE_URL: "https://simhub-iu.gtsnet.com.br/api/v1",
       SWAGGER_ENABLED: false,
       OMADA_STATUS_MAX_AGE_MS: 300000,
+      SIMHUB_SNAPSHOT_REFRESH_MS: 60000,
+      SIMHUB_SNAPSHOT_MAX_AGE_MS: 300000,
       APP_ENV: "homolog",
       PUBLIC_BASE_URL: "",
     });
@@ -77,6 +79,12 @@ describe("environment", () => {
   it.each([
     { ACCA_N1_ALLOWED_TICKETS: "*" },
     { SIMHUB_QUERY_CACHE_TTL_MS: "0" },
+    { SIMHUB_SNAPSHOT_REFRESH_MS: "0" },
+    { SIMHUB_SNAPSHOT_MAX_AGE_MS: "0" },
+    {
+      SIMHUB_SNAPSHOT_REFRESH_MS: "300000",
+      SIMHUB_SNAPSHOT_MAX_AGE_MS: "300000",
+    },
     { OMADA_STATUS_MAX_AGE_MS: "0" },
     { OMADA_STATUS_MAX_AGE_MS: "86400001" },
     { OMADA_STATUS_MAX_AGE_MS: "NaN" },

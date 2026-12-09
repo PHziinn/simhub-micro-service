@@ -216,6 +216,61 @@ describe("SimHub authentication and client", () => {
     expect(post).not.toHaveBeenCalled();
   });
 
+  it.each([
+    "30",
+    new Date(Date.now() + 30000).toUTCString(),
+    undefined,
+    "invalid",
+  ])(
+    "pauses all upstream requests after 429 with Retry-After %s",
+    async (header) => {
+      jest.useFakeTimers();
+      const { client, request, post } = setup();
+      const error = httpError(429);
+      error.response!.headers = { "retry-after": header };
+      request.mockRejectedValueOnce(error);
+      await expect(client.request("GET", "chamados")).rejects.toMatchObject({
+        status: 503,
+      });
+      await expect(
+        client.request("GET", "agenda-contatos"),
+      ).rejects.toMatchObject({ status: 503 });
+      await expect(
+        client.request("POST", "chamados/1183/notas"),
+      ).rejects.toMatchObject({ status: 503 });
+      expect(() => client.assertAvailable()).toThrow();
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(post).toHaveBeenCalledTimes(1);
+      jest.advanceTimersByTime(60000);
+      expect(() => client.assertAvailable()).not.toThrow();
+      await expect(client.request("GET", "chamados")).resolves.toEqual({
+        data: [],
+      });
+      expect(request).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("honors the upstream cooldown deadline without extending it on rejected calls", async () => {
+    jest.useFakeTimers();
+    const { client, request } = setup();
+    const error = httpError(429);
+    error.response!.headers = { "retry-after": "30" };
+    request.mockRejectedValueOnce(error);
+    await expect(client.request("GET", "chamados")).rejects.toMatchObject({
+      response: { retryAfter: 30 },
+    });
+    jest.advanceTimersByTime(29000);
+    await expect(client.request("GET", "chamados")).rejects.toMatchObject({
+      response: { retryAfter: 1 },
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(1000);
+    await expect(client.request("GET", "chamados")).resolves.toEqual({
+      data: [],
+    });
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
   it("shares login failure and applies a cooldown", async () => {
     const { auth, post } = setup();
     post.mockRejectedValue(new Error("private-password"));

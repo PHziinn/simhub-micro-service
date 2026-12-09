@@ -35,6 +35,50 @@ describe("N1 scope and upstream pagination", () => {
   }
   beforeEach(() => request.mockReset());
 
+  it("shares a filtered scan across sequential and concurrent pagination requests", async () => {
+    const { service } = setup();
+    const data = Array.from({ length: 21 }, (_, i) => ({
+      ticket: String(i),
+      status_eace: "Em_analise",
+      private_field: "secret",
+    }));
+    request.mockImplementation(
+      async (
+        _method: string,
+        _path: string,
+        options: { params: { page: number } },
+      ) => ({
+        data: data.slice(
+          (options.params.page - 1) * 20,
+          options.params.page * 20,
+        ),
+        total: 21,
+        page: options.params.page,
+        limit: 20,
+        totalPages: 2,
+      }),
+    );
+    const query = (page: number, limit = 5) =>
+      Object.assign(new ChamadosQueryDto(), { page, limit });
+    const [first, second] = await Promise.all([
+      service.list(query(1)),
+      service.list(query(2)),
+    ]);
+    expect(first.data).toMatchObject(
+      [0, 1, 2, 3, 4].map((ticket) => ({ ticket: String(ticket) })),
+    );
+    expect(second.data).toMatchObject(
+      [5, 6, 7, 8, 9].map((ticket) => ({ ticket: String(ticket) })),
+    );
+    expect(JSON.stringify(first)).not.toContain("private_field");
+    expect(await service.list(query(3, 10))).toMatchObject({
+      total: 21,
+      totalPages: 3,
+      data: [{ ticket: "20" }],
+    });
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
   it("reads SimHub without a preconfigured INEP list", async () => {
     const { service } = setup();
     const data = [
@@ -83,7 +127,7 @@ describe("N1 scope and upstream pagination", () => {
     await expect(service.authorizedSchools()).resolves.toEqual([]);
   });
 
-  it("forwards only configured filters and still enforces local scope and exact matching", async () => {
+  it("uses one unfiltered snapshot and enforces filters locally even with a legacy filter map", async () => {
     const { service } = setup({
       SIMHUB_CHAMADOS_FILTER_MAP:
         '{"inep":"escola_inep","status":"status_geral","ticket":"ticket","analista_id":"analista_id"}',
@@ -95,6 +139,7 @@ describe("N1 scope and upstream pagination", () => {
           escola_inep: "87654321",
           status_geral: "Aberto",
           analista_id: 7,
+          status_eace: "Em_analise",
         },
       ],
       total: 1,
@@ -111,14 +156,17 @@ describe("N1 scope and upstream pagination", () => {
     await expect(service.list(query)).resolves.toMatchObject({ total: 0 });
     expect(request).toHaveBeenCalledWith("GET", "chamados", {
       params: {
-        escola_inep: "00123456",
-        status_geral: "Aberto",
-        ticket: "A",
-        analista_id: "7",
         page: 1,
         limit: 20,
       },
     });
+    query.inep = "87654321";
+    await expect(service.list(query)).resolves.toMatchObject({
+      total: 1,
+      data: [{ ticket: "A" }],
+    });
+    await expect(service.byTicket("A")).resolves.toMatchObject({ ticket: "A" });
+    expect(request).toHaveBeenCalledTimes(1);
   });
 
   it("fails rather than returning partial results at the scan limit", async () => {

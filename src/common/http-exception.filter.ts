@@ -23,8 +23,22 @@ export class HttpExceptionFilter implements ExceptionFilter {
             ? 400
             : 500;
     // Never log exception objects, remote responses, headers, bodies, query strings or credentials.
-    if (status === 503 && !res.hasHeader("Retry-After"))
-      res.setHeader("Retry-After", "5");
+    if (status === 503 && !res.hasHeader("Retry-After")) {
+      const body = error instanceof HttpException ? error.getResponse() : null;
+      const retryAfter =
+        body && typeof body === "object" && "retryAfter" in body
+          ? body.retryAfter
+          : undefined;
+      res.setHeader(
+        "Retry-After",
+        typeof retryAfter === "number" &&
+          Number.isInteger(retryAfter) &&
+          retryAfter > 0 &&
+          retryAfter <= 300
+          ? String(retryAfter)
+          : "5",
+      );
+    }
     this.logger.warn({
       event: "http_failure",
       status,

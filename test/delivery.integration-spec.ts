@@ -34,15 +34,14 @@ describe("Delivery HTTP contracts with real PostgreSQL", () => {
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(SimHubClient)
       .useValue({
-        request: jest
-          .fn()
-          .mockResolvedValue({
-            data: [],
-            total: 0,
-            page: 1,
-            limit: 20,
-            totalPages: 0,
-          }),
+        assertAvailable: jest.fn(),
+        request: jest.fn().mockResolvedValue({
+          data: [],
+          total: 0,
+          page: 1,
+          limit: 20,
+          totalPages: 0,
+        }),
       })
       .overrideProvider(AccaWebhookWorker)
       .useValue({})

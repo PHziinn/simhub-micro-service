@@ -53,20 +53,22 @@ A composição contém NestJS (`app`), PostgreSQL, migrations e a imagem oficial
 
 Todas as rotas abaixo têm prefixo `/api/v1` e exigem `X-API-Key`.
 
-| Método | Rota                      | Uso                                        |
-| ------ | ------------------------- | ------------------------------------------ |
-| GET    | `/chamados`               | Listagem autorizada, filtros e paginação   |
-| GET    | `/chamados/:ticket`       | Ticket exato                               |
-| GET    | `/contatos`               | Listagem paginada de responsáveis          |
-| GET    | `/contatos/:inep`         | Responsáveis por INEP                      |
-| GET    | `/chamados/:ticket/omada` | Snapshot Omada derivado do SimHub          |
-| POST   | `/chamados/:ticket/notas` | Nota com idempotência persistida           |
-| POST   | `/webhooks/acca`          | Recebimento assinado de chamado.finalizado |
-| GET    | `/health`                 | Processo ativo                             |
-| GET    | `/health/live`            | Processo ativo                             |
-| GET    | `/health/ready`           | PostgreSQL disponível                      |
+| Método | Rota                      | Uso                                                     |
+| ------ | ------------------------- | ------------------------------------------------------- |
+| GET    | `/chamados`               | Listagem autorizada, filtros e paginação                |
+| GET    | `/chamados/:ticket`       | Ticket exato                                            |
+| GET    | `/contatos`               | Listagem paginada de responsáveis                       |
+| GET    | `/contatos/:inep`         | Responsáveis por INEP                                   |
+| GET    | `/chamados/:ticket/omada` | Snapshot Omada derivado do SimHub                       |
+| POST   | `/chamados/:ticket/notas` | Nota com idempotência persistida                        |
+| POST   | `/webhooks/acca`          | Recebimento assinado de chamado.finalizado              |
+| GET    | `/health`                 | Processo ativo                                          |
+| GET    | `/health/live`            | Processo ativo                                          |
+| GET    | `/health/ready`           | Banco e cópias locais utilizáveis; 503 se indisponíveis |
 
 API e webhook têm quotas independentes, por padrão 120 requisições/minuto, compartilhadas no PostgreSQL. A recuperação de webhooks pendentes é automática; escritas com resultado incerto exigem reconciliação e nunca são repetidas automaticamente. Logs JSON e erros são sanitizados; respostas expõem apenas campos permitidos.
+
+Chamados, filtros, tickets, Omada e contatos usam cópias locais compartilhadas em memória. A primeira consulta carrega o recurso; depois, a renovação acontece em segundo plano a cada minuto, independentemente do volume de consultas. Falhas no SimHub preservam a última cópia por até cinco minutos; após esse prazo, a consulta responde 503 até recuperar a sincronização. Intervalo e idade máxima são configuráveis. Reiniciar o processo exige carregar as cópias novamente. Notas continuam sendo enviadas ao SimHub, com idempotência e invalidação das cópias após sucesso.
 
 ## Verificação
 

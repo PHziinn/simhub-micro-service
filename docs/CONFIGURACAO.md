@@ -109,6 +109,8 @@ RATE_LIMIT_PER_MINUTE=120
 HTTP_TIMEOUT_MS=10000
 SIMHUB_SESSION_TTL_MS=900000
 SIMHUB_QUERY_CACHE_TTL_MS=30000
+SIMHUB_SNAPSHOT_REFRESH_MS=60000
+SIMHUB_SNAPSHOT_MAX_AGE_MS=300000
 OMADA_STATUS_MAX_AGE_MS=300000
 SIMHUB_CACHE_MAX_ENTRIES=200
 SIMHUB_MAX_QUERY_PAGES=1000
@@ -117,7 +119,9 @@ SIMHUB_CHAMADOS_FILTER_MAP={}
 
 Os valores de tempo estão em milissegundos. `RATE_LIMIT_PER_MINUTE` controla quotas independentes de API e webhook, compartilhadas entre réplicas.
 
-Mantenha `SIMHUB_CHAMADOS_FILTER_MAP={}` até confirmar os nomes e a semântica dos filtros nativos com o fornecedor. Os filtros da integração continuam disponíveis com aplicação local.
+`SIMHUB_SNAPSHOT_REFRESH_MS` define o intervalo entre sincronizações completas de cada recurso; `SIMHUB_SNAPSHOT_MAX_AGE_MS` limita por quanto tempo uma cópia pode ser servida após falhas da origem e deve superar o intervalo de renovação. Padrão: renovar a cada minuto e servir dados de até cinco minutos. A primeira consulta após iniciar o processo carrega os dados; as seguintes usam a memória. As cópias são locais ao processo e não sobrevivem a reinícios.
+
+`SIMHUB_CHAMADOS_FILTER_MAP` é legado, aceito para compatibilidade. Chamados agora sempre sincronizam sem filtros de consulta e aplicam todos os filtros localmente. `SIMHUB_QUERY_CACHE_TTL_MS` e `SIMHUB_CACHE_MAX_ENTRIES` permanecem para o cache legado; as cópias de chamados/contatos usam os parâmetros `SIMHUB_SNAPSHOT_*`.
 
 Com Docker, a aplicação usa 3000 sem publicar portas no computador. O Compose define `NODE_ENV=production` para a aplicação. Configure também `APP_ENV`, `PUBLIC_BASE_URL` e `CLOUDFLARE_TUNNEL_TOKEN`, seguindo [CLOUDFLARE_TUNNEL.md](CLOUDFLARE_TUNNEL.md). A origem remota deve ser `http://app:3000`. Para executar pelo Node.js local, mantenha `NODE_ENV=development` no `.env`.
 
