@@ -148,6 +148,7 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
           id: 1183,
           ticket: "123",
           escola_inep: "00123456",
+          status_eace: "Em_analise",
           token: "private-token",
           senha: "private-password",
           omada_resumo: { gwOnline: 1, cookie: "private-cookie" },
@@ -168,6 +169,7 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
         id: 1183,
         ticket: "123",
         escola_inep: "00123456",
+        status_eace: "Em_analise",
         omada_resumo: { gwOnline: 1 },
       },
     ]);
@@ -382,17 +384,20 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
       escola_inep: "87654321",
       analista_id: 7,
       status_geral: "Aberto",
+      status_eace: "Em_analise",
     }));
     first[1] = {
       ticket: "T-21",
       escola_inep: "00123456",
       analista_id: 7,
       status_geral: "Fechado",
+      status_eace: "Em_analise",
     };
     const second = [
       {
         id: 1,
         ticket: "T-21",
+        status_eace: "Em_analise",
         escola_inep: "00123456",
         analista_id: 7,
         status_geral: "Aberto",
@@ -400,6 +405,7 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
       {
         id: 2,
         ticket: "T-21",
+        status_eace: "Em_analise",
         escola_inep: "00123456",
         analista_id: 7,
         status_geral: "Aberto",
@@ -440,6 +446,41 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
       ["GET", "chamados", { params: { page: 1, limit: 20 } }],
       ["GET", "chamados", { params: { page: 2, limit: 20 } }],
     ]);
+  });
+
+  it("lists only exact Em_analise statuses before pagination and totals", async () => {
+    upstream.mockResolvedValue(
+      paged([
+        { ticket: "CLOSED", status_eace: "Concluido" },
+        { ticket: "A", status_eace: "Em_analise" },
+        { ticket: "MISSING" },
+        { ticket: "NULL", status_eace: null },
+        { ticket: "CASE", status_eace: "em_analise" },
+        { ticket: "SPACE", status_eace: "Em_analise " },
+        { ticket: "B", status_eace: "Em_analise" },
+      ]),
+    );
+    const result = await request(app.getHttpServer())
+      .get("/api/v1/chamados?page=2&limit=1")
+      .set("x-api-key", key)
+      .expect(200);
+    expect(result.body).toMatchObject({
+      data: [{ ticket: "B", status_eace: "Em_analise" }],
+      total: 2,
+      page: 2,
+      limit: 1,
+      totalPages: 2,
+    });
+    expect(result.body.data).toHaveLength(1);
+    const filtered = await request(app.getHttpServer())
+      .get("/api/v1/chamados?ticket=CLOSED")
+      .set("x-api-key", key)
+      .expect(200);
+    expect(filtered.body).toMatchObject({ data: [], total: 0, totalPages: 0 });
+    await request(app.getHttpServer())
+      .get("/api/v1/chamados/CLOSED")
+      .set("x-api-key", key)
+      .expect(200);
   });
 
   it("finds by ticket on subsequent pages without confusing the internal id", async () => {
@@ -488,7 +529,14 @@ describe("Real Nest HTTP stack (external dependencies replaced)", () => {
 
   it("returns SimHub tickets from any school without an INEP list", async () => {
     upstream.mockResolvedValue(
-      paged([{ id: 1, ticket: "AVAILABLE", escola_inep: "87654321" }]),
+      paged([
+        {
+          id: 1,
+          ticket: "AVAILABLE",
+          escola_inep: "87654321",
+          status_eace: "Em_analise",
+        },
+      ]),
     );
     const result = await request(app.getHttpServer())
       .get("/api/v1/chamados")

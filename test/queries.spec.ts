@@ -38,9 +38,9 @@ describe("N1 scope and upstream pagination", () => {
   it("reads SimHub without a preconfigured INEP list", async () => {
     const { service } = setup();
     const data = [
-      { ticket: "A", escola_inep: "00123456" },
-      { ticket: "B", escola_inep: "87654321" },
-      { ticket: "C" },
+      { ticket: "A", escola_inep: "00123456", status_eace: "Em_analise" },
+      { ticket: "B", escola_inep: "87654321", status_eace: "Em_analise" },
+      { ticket: "C", status_eace: "Em_analise" },
     ];
     request.mockResolvedValue({
       data,

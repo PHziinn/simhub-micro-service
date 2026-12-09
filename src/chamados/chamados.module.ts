@@ -109,7 +109,8 @@ export class ChamadosService {
           "chamados",
           this.upstreamFilters(query),
         )) {
-          if (!this.matches(value, query)) continue;
+          if (value.status_eace !== "Em_analise" || !this.matches(value, query))
+            continue;
           if (
             total >= (query.page - 1) * query.limit &&
             data.length < query.limit
@@ -170,7 +171,7 @@ export class ChamadosController {
   @ApiOperation({
     summary: "Consultar chamados autorizados N1/ACCA",
     description:
-      "Filtros exatos combinados por AND. Totais e paginação referem-se somente ao escopo autorizado. status corresponde a status_geral.",
+      "Retorna somente chamados com status_eace igual a Em_analise. Filtros exatos combinados por AND. Totais e paginação referem-se somente aos chamados em análise no escopo autorizado. status corresponde a status_geral.",
   })
   @ApiOkResponse({ type: ChamadosPageDto })
   list(@Query() query: ChamadosQueryDto) {
